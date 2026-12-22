@@ -534,7 +534,7 @@
       if (syncRemote) {
         if (data.synced) toast('Synced live with n8n job_hunt_log!', 'success');
         else if (data.syncError) toast(`n8n sync error: ${data.syncError}`, 'warn');
-        else toast('Loaded from local SQLite (add API key in .env to sync n8n).', 'info');
+        else toast('Loaded saved jobs from database.', 'info');
       }
     } catch (err) {
       toast(err.message, 'error');

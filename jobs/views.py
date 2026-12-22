@@ -246,7 +246,7 @@ def api_jobs_log(request):
             'today': today,
             'synced': synced,
             'syncError': sync_error,
-            'storageMode': 'n8n+sqlite' if is_n8n_configured() else 'sqlite',
+            'storageMode': get_integration_status()['storageMode'],
         })
 
     data = _json_body(request)

@@ -403,23 +403,6 @@
                 </h3>
                 <div id="integration-list" class="space-y-2.5 text-xs"></div>
               </div>
-              <div class="jd-card p-5 space-y-2.5 text-xs">
-                <h3 class="font-bold text-sm flex items-center gap-2">
-                  <i data-lucide="terminal" class="w-4 h-4 text-emerald-500"></i>
-                  Connect Live n8n Bridge
-                </h3>
-                <p class="jd-muted leading-relaxed">
-                  To enable live bidirectional <code class="font-mono">job_hunt_log</code> sync, 1-click Gmail sending, and your n8n GPT + web search AI Career Assistant:
-                </p>
-                <ol class="list-decimal list-inside space-y-1 jd-muted">
-                  <li>Copy <code class="font-mono">.env.example</code> to <code class="font-mono">.env</code></li>
-                  <li>Set <code class="font-mono">N8N_JOB_DHUNDO_API_KEY</code> to the value of your n8n Header Auth credential (<code class="font-mono">X-Voice-Key</code>)</li>
-                  <li>Restart Django (<code class="font-mono">python3 manage.py runserver</code>)</li>
-                </ol>
-                <div class="pt-1 text-[11px] font-mono break-all p-2.5 rounded-lg jd-surface-2 border" style="border-color: var(--jd-border)">
-                  {{ initial_status.n8nWebhookUrl }}
-                </div>
-              </div>
             </div>
           </div>
         </section>
