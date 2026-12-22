@@ -210,21 +210,11 @@
   async function loadStatus() {
     const data = await api('/api/status/');
     state.status = data;
-    const dot = document.getElementById('sync-dot');
-    const label = document.getElementById('sync-label');
-    const desc = document.getElementById('sync-desc');
-    const isPg = data.dbEngine === 'postgresql';
-    const dbLabel = isPg ? 'PostgreSQL' : 'SQLite';
-    if (data.n8nConfigured) {
-      dot.className = 'w-2 h-2 rounded-full bg-emerald-500 jd-pulse-dot';
-      label.textContent = 'n8n Live Connected';
-      desc.textContent = `Synced with ${dbLabel}, ai Career assistant, Gmail & job_hunt_log.`;
-      document.getElementById('assistant-mode-badge').textContent = 'Live n8n AI Career Assistant (GPT + Web Search + job_hunt_log)';
-    } else {
-      dot.className = 'w-2 h-2 rounded-full bg-amber-500';
-      label.textContent = isPg ? 'PostgreSQL Ready' : 'SQLite Local Ready';
-      desc.textContent = 'Add N8N_JOB_DHUNDO_API_KEY in .env (or Vercel Env) for live n8n Gmail & AI sync.';
-      document.getElementById('assistant-mode-badge').textContent = 'Smart Local Mode + wa.me ready (set API key for live n8n GPT)';
+    const badge = document.getElementById('assistant-mode-badge');
+    if (badge) {
+      badge.textContent = data.n8nConfigured
+        ? 'Live AI Career Assistant (GPT + Web Search + job_hunt_log)'
+        : 'AI Career Assistant Ready · Search, Apply & WhatsApp';
     }
     renderIntegrations();
   }

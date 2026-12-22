@@ -1,5 +1,6 @@
 """WSGI config for job_dhundo project."""
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -9,12 +10,38 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'job_dhundo.settings')
 application = get_wsgi_application()
 
 
-def _bootstrap_vercel_sqlite() -> None:
-    """Initialize ephemeral /tmp SQLite on Vercel cold start when DATABASE_URL is unset."""
+def _bootstrap_vercel_db() -> None:
+    """Ensure schema and seed rows exist on Vercel cold start (Postgres or ephemeral /tmp SQLite)."""
     if not (os.getenv('VERCEL') or os.getenv('VERCEL_ENV')):
         return
     if os.getenv('DATABASE_URL', '').strip():
+        try:
+            from django.db import connection
+
+            existing = connection.introspection.table_names()
+            connection.close()
+            if 'jobs_trackedjob' in existing:
+                return
+            unpooled = os.getenv('DATABASE_URL_UNPOOLED', '').strip()
+            env = {**os.environ, 'DATABASE_URL': unpooled} if unpooled else dict(os.environ)
+            base_dir = Path(__file__).resolve().parent.parent
+            manage_py = str(base_dir / 'manage.py')
+            subprocess.run(
+                [sys.executable, manage_py, 'migrate', '--noinput'],
+                env=env,
+                cwd=str(base_dir),
+                check=True,
+            )
+            subprocess.run(
+                [sys.executable, manage_py, 'seed_jobs'],
+                env=env,
+                cwd=str(base_dir),
+                check=True,
+            )
+        except Exception as exc:
+            print(f'[job_dhundo] Vercel Postgres bootstrap failed: {exc}', file=sys.stderr)
         return
+
     db_path = Path('/tmp/db.sqlite3')
     marker_path = Path('/tmp/.job_dhundo_db_ready')
     if db_path.exists() and marker_path.exists():
@@ -29,4 +56,4 @@ def _bootstrap_vercel_sqlite() -> None:
         print(f'[job_dhundo] Vercel SQLite bootstrap failed: {exc}', file=sys.stderr)
 
 
-_bootstrap_vercel_sqlite()
+_bootstrap_vercel_db()

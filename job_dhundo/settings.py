@@ -95,9 +95,11 @@ if DATABASE_URL:
     if importlib.util.find_spec('dj_database_url'):
         import dj_database_url
 
-        DATABASES = {
-            'default': dj_database_url.parse(DATABASE_URL, conn_max_age=600)
-        }
+        db_cfg = dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=0 if IS_VERCEL else 600,
+            conn_health_checks=True,
+        )
     else:
         parsed = urllib.parse.urlparse(DATABASE_URL)
         query = dict(urllib.parse.parse_qsl(parsed.query))
@@ -108,11 +110,15 @@ if DATABASE_URL:
             'PASSWORD': urllib.parse.unquote(parsed.password or ''),
             'HOST': parsed.hostname or '',
             'PORT': str(parsed.port or 5432),
-            'CONN_MAX_AGE': 600,
+            'CONN_MAX_AGE': 0 if IS_VERCEL else 600,
+            'CONN_HEALTH_CHECKS': True,
         }
         if query:
             db_cfg['OPTIONS'] = query
-        DATABASES = {'default': db_cfg}
+    # Disable psycopg3 prepared statements on PgBouncer/Neon pooled URLs
+    if '-pooler' in DATABASE_URL:
+        db_cfg.setdefault('OPTIONS', {})['prepare_threshold'] = None
+    DATABASES = {'default': db_cfg}
 elif IS_VERCEL:
     # Vercel function filesystem is read-only; /tmp is writable (ephemeral per instance).
     # Set DATABASE_URL (e.g. Neon Postgres) for permanent storage across cold starts.
