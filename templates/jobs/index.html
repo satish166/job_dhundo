@@ -177,17 +177,22 @@
               </h3>
               <span class="text-[11px] jd-muted">No scraping · Safe direct URLs</span>
             </div>
-            <div id="platform-launchers" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5"></div>
+            <div id="platform-launchers" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-5 gap-2.5"></div>
+            <p class="text-[11px] jd-muted">
+              Tip: Corporate API feeds rarely expose recruiter phone numbers. Phone/WhatsApp wale live posts ke liye <strong>LinkedIn +91 / WA</strong> ya <strong>Direct HR Phone</strong> kholo, phir post ko <strong>Paste JD</strong> mein paste karo — number extract hokar WhatsApp Queue mein chala jayega.
+            </p>
           </div>
 
           <!-- Feed Source Status + Filters -->
           <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             <div id="source-badges" class="flex flex-wrap items-center gap-1.5"></div>
             <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-              <label class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border cursor-pointer jd-surface whitespace-nowrap" style="border-color: var(--jd-border)">
-                <input id="filter-has-contact" type="checkbox" class="accent-emerald-600" />
-                Only email / phone
-              </label>
+              <select id="filter-contact" aria-label="Filter by contact" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+                <option value="all">All Contacts</option>
+                <option value="phone">Only Phone / WhatsApp</option>
+                <option value="email">Only Email</option>
+                <option value="any">Has Email or Phone</option>
+              </select>
               <select id="filter-source" aria-label="Filter by source" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
                 <option value="all">All Sources</option>
               </select>
@@ -622,6 +627,16 @@
       </form>
     </div>
   </div>
+
+  <!-- Fixed Floating AI Assistant Button -->
+  <button id="btn-fab-assistant" type="button" aria-label="Open AI Career Assistant"
+    class="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 flex items-center gap-2.5 pl-3.5 pr-4 py-3 rounded-full jd-btn-primary shadow-2xl shadow-indigo-500/40 ring-1 ring-white/25 hover:scale-105 active:scale-95 transition">
+    <span class="relative flex items-center justify-center w-6 h-6">
+      <i data-lucide="bot" class="w-5 h-5"></i>
+      <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-indigo-600 jd-pulse-dot"></span>
+    </span>
+    <span class="text-xs sm:text-sm font-bold tracking-tight whitespace-nowrap">AI Assistant</span>
+  </button>
 
   <!-- Toast Stack -->
   <div id="toast-stack" class="fixed top-20 left-4 right-4 sm:left-auto sm:right-4 z-[60] space-y-2 sm:max-w-sm pointer-events-none"></div>

@@ -11,6 +11,8 @@ def is_n8n_configured() -> bool:
 
 def get_integration_status() -> dict:
     configured = is_n8n_configured()
+    db_engine_raw = settings.DATABASES.get('default', {}).get('ENGINE', '')
+    db_engine = 'postgresql' if 'postgres' in db_engine_raw else 'sqlite'
     return {
         'n8nConfigured': configured,
         'n8nWebhookUrl': settings.N8N_JOB_DHUNDO_WEBHOOK_URL,
@@ -22,7 +24,8 @@ def get_integration_status() -> dict:
         'joobleConfigured': bool(settings.JOOBLE_API_KEY),
         'atsConfigured': True,
         'whatsappCloudConfigured': False,
-        'storageMode': 'n8n+sqlite' if configured else 'sqlite',
+        'dbEngine': db_engine,
+        'storageMode': f'n8n+{db_engine}' if configured else db_engine,
     }
 
 

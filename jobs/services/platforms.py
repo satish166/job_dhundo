@@ -112,6 +112,20 @@ def build_platform_launchers(query: str, location: str, fresher: bool = False) -
             'description': '1-click apply curated India product roles',
             'color': '#0D9488',
         },
+        {
+            'name': 'LinkedIn +91 / WA',
+            'badge': 'Phone Posts · 7d',
+            'url': f'https://www.google.com/search?q={quote(f"site:linkedin.com/posts \"{q}\" (\"+91\" OR \"whatsapp\" OR \"call\") hiring", safe="")}&tbs=qdr:w',
+            'description': 'Recent LinkedIn hiring posts containing +91 / WhatsApp contact',
+            'color': '#16A34A',
+        },
+        {
+            'name': 'Direct HR Phone',
+            'badge': 'WhatsApp Posts · 7d',
+            'url': f'https://www.google.com/search?q={quote(f"\"{q}\" {loc} (\"whatsapp\" OR \"send resume\" OR \"call\") \"+91\" hiring", safe="")}&tbs=qdr:w',
+            'description': 'Live web hiring posts mentioning Indian HR phone/WhatsApp',
+            'color': '#15803D',
+        },
     ]
 
 
@@ -129,6 +143,19 @@ def _location_match_rank(loc_text: str, target_location: str) -> int:
     return 0
 
 
+def _parse_posted_ts(raw: str | None) -> float:
+    s = (raw or '').strip()
+    if not s:
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(s.replace('Z', '+00:00'))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return 0.0
+
+
 def _normalize_job(
     *,
     job_id: str,
@@ -138,6 +165,7 @@ def _normalize_job(
     url: str,
     source: str,
     posted_at: str = '',
+    posted_label: str = 'Posted',
     salary: str = '',
     job_type: str = '',
     tags: list[str] | None = None,
@@ -162,6 +190,7 @@ def _normalize_job(
         'apply_phone': phones[0] if phones else '',
         'source': source,
         'posted_at': posted_at,
+        'posted_label': posted_label,
         'salary': salary,
         'job_type': job_type,
         'tags': merged_tags,
@@ -374,6 +403,8 @@ def _fetch_greenhouse_all(query: str, location: str, profile: dict) -> list[dict
         title = str(j.get('title') or '')
         loc = str((j.get('location') or {}).get('name') or 'Multiple Locations')
         dept = ', '.join(str(d.get('name')) for d in (j.get('departments') or []) if d.get('name'))
+        first_pub = str(j.get('first_published') or '').strip()
+        updated_at = str(j.get('updated_at') or '').strip()
         results.append(
             _normalize_job(
                 job_id=f'gh-{item["slug"]}-{j.get("id")}',
@@ -382,7 +413,8 @@ def _fetch_greenhouse_all(query: str, location: str, profile: dict) -> list[dict
                 location=loc,
                 url=str(j.get('absolute_url') or ''),
                 source='Greenhouse ATS',
-                posted_at=str(j.get('updated_at') or ''),
+                posted_at=first_pub or updated_at,
+                posted_label='Posted' if first_pub else 'Updated',
                 job_type=dept,
                 tags=['Direct Company', item['company']],
                 raw_desc=f'{title} at {item["company"]} ({loc}). Department: {dept}. Direct official Greenhouse career posting.',
@@ -666,6 +698,8 @@ def search_all_platforms(query: str, location: str, fresher: bool, profile: dict
                 rows = future.result()
                 added = 0
                 for job in rows:
+                    if not re.match(r'^https?://', job.get('apply_url') or '', re.I):
+                        continue
                     if job['dedupe_key'] not in seen:
                         seen.add(job['dedupe_key'])
                         combined.append(job)
@@ -674,5 +708,5 @@ def search_all_platforms(query: str, location: str, fresher: bool, profile: dict
             except Exception as exc:
                 sources.append({'name': name, 'count': 0, 'status': 'error', 'error': str(exc)[:120]})
 
-    combined.sort(key=lambda j: (j['score'], j.get('posted_at') or ''), reverse=True)
+    combined.sort(key=lambda j: (j['score'], _parse_posted_ts(j.get('posted_at'))), reverse=True)
     return {'jobs': combined, 'sources': sources, 'launchers': launchers}

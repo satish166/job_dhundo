@@ -213,23 +213,27 @@
     const dot = document.getElementById('sync-dot');
     const label = document.getElementById('sync-label');
     const desc = document.getElementById('sync-desc');
+    const isPg = data.dbEngine === 'postgresql';
+    const dbLabel = isPg ? 'PostgreSQL' : 'SQLite';
     if (data.n8nConfigured) {
       dot.className = 'w-2 h-2 rounded-full bg-emerald-500 jd-pulse-dot';
       label.textContent = 'n8n Live Connected';
-      desc.textContent = 'Synced with ai Career assistant, Gmail & job_hunt_log.';
+      desc.textContent = `Synced with ${dbLabel}, ai Career assistant, Gmail & job_hunt_log.`;
       document.getElementById('assistant-mode-badge').textContent = 'Live n8n AI Career Assistant (GPT + Web Search + job_hunt_log)';
     } else {
       dot.className = 'w-2 h-2 rounded-full bg-amber-500';
-      label.textContent = 'SQLite Local Ready';
-      desc.textContent = 'Add N8N_JOB_DHUNDO_API_KEY in .env for live n8n Gmail & AI sync.';
-      document.getElementById('assistant-mode-badge').textContent = 'Smart Local Mode + wa.me ready (connect .env for live n8n GPT)';
+      label.textContent = isPg ? 'PostgreSQL Ready' : 'SQLite Local Ready';
+      desc.textContent = 'Add N8N_JOB_DHUNDO_API_KEY in .env (or Vercel Env) for live n8n Gmail & AI sync.';
+      document.getElementById('assistant-mode-badge').textContent = 'Smart Local Mode + wa.me ready (set API key for live n8n GPT)';
     }
     renderIntegrations();
   }
 
   function renderIntegrations() {
     const s = state.status;
+    const isPg = s.dbEngine === 'postgresql';
     const items = [
+      ['Primary Database', true, isPg ? 'PostgreSQL Active' : 'SQLite (set DATABASE_URL for PG)'],
       ['n8n API Bridge (job-dhundo-api)', s.n8nConfigured, s.n8nConfigured ? 'Connected' : 'Add API Key'],
       ['AI Career Assistant (GPT + Web)', s.n8nConfigured, s.n8nConfigured ? 'Live' : 'Smart Local Fallback'],
       ['1-Click Gmail Send (n8n)', s.n8nConfigured, s.n8nConfigured ? 'Active' : 'mailto: Fallback'],
@@ -364,26 +368,64 @@
     if (unique.includes(prev)) sel.value = prev;
   }
 
+  function parsePostedMs(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return 0;
+    // Treat naive ISO timestamps (e.g. Remotive "2026-12-18T17:17:18") as UTC
+    const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s);
+    const normalized = /^\d{4}-\d{2}-\d{2}T/.test(s) && !hasTz ? `${s}Z` : s;
+    const ms = Date.parse(normalized);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function formatPostedIst(raw, label = 'Posted') {
+    const ms = parsePostedMs(raw);
+    if (!ms) return 'Upload time not provided';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    let ago = '';
+    if (diffSec < 60) ago = 'just now';
+    else if (diffSec < 3600) ago = `${Math.floor(diffSec / 60)}m ago`;
+    else if (diffSec < 86400) ago = `${Math.floor(diffSec / 3600)}h ago`;
+    else if (diffSec < 86400 * 30) ago = `${Math.floor(diffSec / 86400)}d ago`;
+    else ago = `${Math.floor(diffSec / (86400 * 30))}mo ago`;
+    const dt = new Date(ms);
+    const fmt = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(dt);
+    return `${label} ${ago} · ${fmt} IST`;
+  }
+
   function renderDiscovered() {
-    const onlyContact = document.getElementById('filter-has-contact').checked;
+    const contactFilter = document.getElementById('filter-contact')?.value || 'all';
     const src = document.getElementById('filter-source').value;
     const sortBy = document.getElementById('sort-jobs').value;
     const trackedMap = new Map(state.tracked.map((t) => [t.dedupe_key.toLowerCase(), t]));
 
     let list = [...state.discovered];
     if (src !== 'all') list = list.filter((j) => j.source === src);
-    if (onlyContact) list = list.filter((j) => j.apply_email || j.apply_phone);
+    if (contactFilter === 'phone') list = list.filter((j) => Boolean(j.apply_phone));
+    else if (contactFilter === 'email') list = list.filter((j) => Boolean(j.apply_email));
+    else if (contactFilter === 'any') list = list.filter((j) => Boolean(j.apply_email || j.apply_phone));
     if (sortBy === 'newest') {
-      list.sort((a, b) => (b.posted_at || '').localeCompare(a.posted_at || ''));
+      list.sort((a, b) => parsePostedMs(b.posted_at) - parsePostedMs(a.posted_at));
     } else {
-      list.sort((a, b) => (b.score - a.score) || (b.posted_at || '').localeCompare(a.posted_at || ''));
+      list.sort((a, b) => (b.score - a.score) || (parsePostedMs(b.posted_at) - parsePostedMs(a.posted_at)));
     }
 
     const grid = document.getElementById('discover-grid');
     if (!list.length) {
+      const phoneTip = contactFilter === 'phone'
+        ? 'Corporate remote APIs rarely publish mobile numbers. Use the green "LinkedIn +91 / WA" or "Direct HR Phone" buttons above, then paste the post in "Paste JD".'
+        : 'Try resetting the contact/source filter or using the 1-click platform launchers above.';
       grid.innerHTML = `<div class="col-span-full jd-card p-10 text-center space-y-2">
         <div class="font-bold">No matching jobs found with current filters</div>
-        <p class="text-xs jd-muted">Try turning off "Only email / phone" or using the 1-click LinkedIn / Naukri / Indeed launchers above.</p>
+        <p class="text-xs jd-muted">${esc(phoneTip)}</p>
       </div>`;
       return;
     }
@@ -393,6 +435,7 @@
       const draft = buildDraft(j);
       const waUrl = j.apply_phone ? buildWaUrl(j.apply_phone, draft.waBody) : '';
       const hasScam = j.scamFlags && j.scamFlags.length > 0;
+      const postedText = formatPostedIst(j.posted_at, j.posted_label || 'Posted');
       return `
         <article class="jd-card p-5 flex flex-col justify-between gap-3.5" data-job-idx="${idx}">
           <div class="space-y-2.5">
@@ -405,6 +448,10 @@
                 </div>
                 <h3 class="font-bold text-sm sm:text-base leading-snug line-clamp-2">${esc(j.title)}</h3>
                 <p class="text-xs font-semibold jd-muted mt-0.5 truncate">${esc(j.company)} · ${esc(j.job_location)}</p>
+                <p class="text-[11px] jd-muted mt-1 inline-flex items-center gap-1">
+                  <i data-lucide="clock" class="w-3 h-3 shrink-0"></i>
+                  <span>${esc(postedText)}</span>
+                </p>
               </div>
             </div>
 
@@ -913,15 +960,24 @@
     }
   }
 
+  function updateFabVisibility(drawerOpen = false) {
+    const fab = document.getElementById('btn-fab-assistant');
+    if (!fab) return;
+    const hide = drawerOpen || state.activeTab === 'assistant';
+    fab.classList.toggle('hidden', hide);
+  }
+
   function openDrawer() {
     document.getElementById('assistant-drawer-backdrop').classList.remove('hidden');
     document.getElementById('assistant-drawer').classList.remove('translate-x-full');
+    updateFabVisibility(true);
     renderMessages();
   }
 
   function closeDrawer() {
     document.getElementById('assistant-drawer-backdrop').classList.add('hidden');
     document.getElementById('assistant-drawer').classList.add('translate-x-full');
+    updateFabVisibility(false);
   }
 
   function initVoiceMic() {
@@ -1102,7 +1158,7 @@
         searchJobs();
       });
     });
-    document.getElementById('filter-has-contact').addEventListener('change', renderDiscovered);
+    document.getElementById('filter-contact').addEventListener('change', renderDiscovered);
     document.getElementById('filter-source').addEventListener('change', renderDiscovered);
     document.getElementById('sort-jobs').addEventListener('change', renderDiscovered);
     document.getElementById('btn-ask-best-job').addEventListener('click', () => {
@@ -1141,6 +1197,7 @@
     });
 
     document.getElementById('btn-toggle-drawer').addEventListener('click', openDrawer);
+    document.getElementById('btn-fab-assistant')?.addEventListener('click', openDrawer);
     document.getElementById('btn-close-drawer').addEventListener('click', closeDrawer);
     document.getElementById('assistant-drawer-backdrop').addEventListener('click', closeDrawer);
     document.getElementById('btn-expand-assistant').addEventListener('click', () => switchTab('assistant'));

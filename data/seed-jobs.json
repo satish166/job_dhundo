@@ -28,20 +28,5 @@
     "reason": "Application sent for ML / Quant Research internship; listing title differs.",
     "run_date": "2026-12-21",
     "followup_due": "2026-12-28"
-  },
-  {
-    "dedupe_key": "test-co|junior-data-analyst-test",
-    "title": "Junior Data Analyst (Test)",
-    "company": "Test Co",
-    "job_location": "Remote",
-    "apply_url": "https://example.com/resume.pdf",
-    "apply_email": "demo@example.com",
-    "apply_phone": "",
-    "source": "Manual Test",
-    "score": 8,
-    "status": "applied",
-    "reason": "Workflow end-to-end test entry from Execution #17",
-    "run_date": "2026-12-18",
-    "followup_due": "2026-12-25"
   }
-]
+] 
