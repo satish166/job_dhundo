@@ -1,0 +1,633 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Job Dhundo — AI Multi-Platform Job Finder & 1-Click Apply</title>
+  <meta name="description" content="Fetch jobs across platforms, apply or email in 1 click, message recruiters on WhatsApp, and run your embedded n8n AI Career Assistant." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+  <script src="https://unpkg.com/lucide@0.511.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}" />
+</head>
+<body class="min-h-screen antialiased">
+  <div class="flex min-h-screen">
+    <!-- Desktop Sidebar -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 jd-surface border-r z-30">
+      <div class="px-5 py-5 flex items-center gap-3 border-b" style="border-color: var(--jd-border)">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 via-violet-600 to-emerald-500 flex items-center justify-center text-white shadow-md shadow-indigo-500/25">
+          <i data-lucide="compass" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="font-extrabold tracking-tight text-lg leading-none">job_dhundo</div>
+          <div class="text-[11px] jd-muted font-medium mt-1">AI Career Copilot · Django</div>
+        </div>
+      </div>
+
+      <nav class="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto jd-scrollbar">
+        <button data-tab="discover" class="jd-nav-btn active">
+          <i data-lucide="search" class="w-4 h-4"></i>
+          <span>Discover Jobs</span>
+        </button>
+        <button data-tab="tracker" class="jd-nav-btn">
+          <i data-lucide="layout-list" class="w-4 h-4"></i>
+          <span>Job Tracker</span>
+          <span id="nav-tracker-count" class="ml-auto text-[11px] px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200">0</span>
+        </button>
+        <button data-tab="whatsapp" class="jd-nav-btn">
+          <i data-lucide="message-circle" class="w-4 h-4"></i>
+          <span>WhatsApp Queue</span>
+          <span id="nav-wa-count" class="ml-auto text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300">0</span>
+        </button>
+        <button data-tab="assistant" class="jd-nav-btn">
+          <i data-lucide="bot" class="w-4 h-4"></i>
+          <span>AI Assistant</span>
+          <span class="ml-auto w-2 h-2 rounded-full bg-emerald-500 jd-pulse-dot"></span>
+        </button>
+        <button data-tab="profile" class="jd-nav-btn">
+          <i data-lucide="user-cog" class="w-4 h-4"></i>
+          <span>Profile & Setup</span>
+        </button>
+
+        <div class="pt-5 px-2">
+          <button id="btn-open-add-sidebar" class="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-semibold border border-dashed border-indigo-400/70 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition">
+            <i data-lucide="clipboard-paste" class="w-4 h-4"></i>
+            Paste JD / Add Job
+          </button>
+        </div>
+      </nav>
+
+      <!-- Sync Status Footer -->
+      <div class="p-3.5 border-t space-y-2.5" style="border-color: var(--jd-border)">
+        <div id="sidebar-sync-card" class="rounded-xl p-3 jd-surface-2 border text-xs">
+          <div class="flex items-center gap-2 font-semibold">
+            <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+            <span id="sync-label">Checking n8n...</span>
+          </div>
+          <p id="sync-desc" class="jd-muted mt-1 leading-relaxed">Connecting to ai Career assistant bridge.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <a href="{{ career_assistant_url }}" target="_blank" rel="noopener noreferrer" class="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+            Open n8n
+          </a>
+          <button id="btn-theme-toggle" title="Toggle Dark Mode" class="p-2 rounded-lg border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+            <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <!-- Top Bar -->
+      <header class="sticky top-0 z-20 jd-surface border-b backdrop-blur-md bg-opacity-90 px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="lg:hidden w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white shrink-0">
+            <i data-lucide="compass" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <h1 id="topbar-title" class="text-base sm:text-lg font-bold truncate leading-tight">Discover Jobs</h1>
+            <p id="topbar-subtitle" class="text-[11px] sm:text-xs jd-muted truncate">Fetch live openings across platforms & apply in 1 click</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-open-add-top" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            Add / Paste Job
+          </button>
+          <button id="btn-toggle-drawer" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold jd-btn-primary">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Ask Assistant</span>
+            <span class="sm:hidden">AI</span>
+          </button>
+          <button id="btn-theme-toggle-mobile" title="Toggle theme" class="lg:hidden p-2 rounded-xl border" style="border-color: var(--jd-border)">
+            <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- Page Body -->
+      <main class="flex-1 p-4 sm:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+        <!-- TAB 1: DISCOVER -->
+        <section id="tab-discover" class="space-y-6 jd-fade-in">
+          <!-- Search Hero -->
+          <div class="jd-card p-4 sm:p-6 relative overflow-hidden">
+            <div class="absolute -top-20 -right-20 w-56 h-56 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
+            <div class="absolute -bottom-24 -left-16 w-56 h-56 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"></div>
+            <div class="relative space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                <div>
+                  <span class="jd-pill bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 mb-2">
+                    <i data-lucide="zap" class="w-3 h-3"></i> Multi-Platform Live Search
+                  </span>
+                  <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Saare platforms ki jobs ek jagah</h2>
+                  <p class="text-xs sm:text-sm jd-muted mt-0.5">Live JSON feeds + instant deep-search launchers for LinkedIn, Naukri, Indeed, Internshala &amp; more.</p>
+                </div>
+                <button id="btn-ask-best-job" class="self-start sm:self-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition">
+                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                  Assistant: Best Job Apply Karo
+                </button>
+              </div>
+
+              <form id="search-form" class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                <div class="md:col-span-5 relative">
+                  <i data-lucide="search" class="w-4 h-4 jd-muted absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <input id="search-query" type="text" value="python data science" placeholder="Role, skill (e.g. Data Science, ML, Django, React)..." class="jd-input w-full rounded-xl pl-10 pr-3 py-2.5 text-sm" />
+                </div>
+                <div class="md:col-span-3 relative">
+                  <i data-lucide="map-pin" class="w-4 h-4 jd-muted absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <input id="search-location" type="text" value="India" placeholder="City / Remote / India" class="jd-input w-full rounded-xl pl-10 pr-3 py-2.5 text-sm" />
+                </div>
+                <label class="md:col-span-2 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer select-none jd-surface-2" style="border-color: var(--jd-border)">
+                  <input id="search-fresher" type="checkbox" class="accent-indigo-600 w-4 h-4" checked />
+                  Fresher / Intern
+                </label>
+                <button type="submit" id="btn-search-submit" class="md:col-span-2 jd-btn-primary rounded-xl px-4 py-2.5 text-sm flex items-center justify-center gap-2">
+                  <i data-lucide="search" class="w-4 h-4"></i>
+                  <span>Fetch Jobs</span>
+                </button>
+              </form>
+
+              <!-- Quick Presets -->
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-semibold jd-muted">Quick search:</span>
+                <button type="button" data-preset="data science python" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Data Science</button>
+                <button type="button" data-preset="machine learning ai" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">AI / ML Engineer</button>
+                <button type="button" data-preset="django python" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Django / Python</button>
+                <button type="button" data-preset="data analyst sql" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Data Analyst</button>
+                <button type="button" data-preset="frontend react" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Frontend / React</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Platform Launchers Strip -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold flex items-center gap-2">
+                <i data-lucide="globe" class="w-4 h-4 text-indigo-500"></i>
+                1-Click Platform Deep Search (Live Filters)
+              </h3>
+              <span class="text-[11px] jd-muted">No scraping · Safe direct URLs</span>
+            </div>
+            <div id="platform-launchers" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5"></div>
+          </div>
+
+          <!-- Feed Source Status + Filters -->
+          <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div id="source-badges" class="flex flex-wrap items-center gap-1.5"></div>
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+              <label class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border cursor-pointer jd-surface whitespace-nowrap" style="border-color: var(--jd-border)">
+                <input id="filter-has-contact" type="checkbox" class="accent-emerald-600" />
+                Only email / phone
+              </label>
+              <select id="filter-source" aria-label="Filter by source" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+                <option value="all">All Sources</option>
+              </select>
+              <select id="sort-jobs" aria-label="Sort jobs" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+                <option value="score">Sort: Best Match</option>
+                <option value="newest">Sort: Newest</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Results Grid -->
+          <div id="discover-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </section>
+
+        <!-- TAB 2: TRACKER -->
+        <section id="tab-tracker" class="hidden space-y-5 jd-fade-in">
+          <div id="tracker-stats" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></div>
+
+          <div class="jd-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="relative">
+                <i data-lucide="search" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="tracker-search" type="text" placeholder="Filter company, role, phone..." class="jd-input rounded-xl pl-9 pr-3 py-2 text-xs w-56" />
+              </div>
+              <select id="tracker-status-filter" class="jd-input rounded-xl px-3 py-2 text-xs font-semibold">
+                <option value="all">All Statuses</option>
+                <option value="saved">Saved</option>
+                <option value="applied">Applied</option>
+                <option value="interview">Interview</option>
+                <option value="offer">Offer</option>
+                <option value="rejected">Rejected</option>
+                <option value="with_phone">Has WhatsApp / Phone</option>
+                <option value="followup_due">Follow-up Due</option>
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <a href="/api/jobs/export/" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                Export CSV
+              </a>
+              <button id="btn-sync-n8n" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                Sync n8n
+              </button>
+              <button id="btn-open-add-tracker" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl jd-btn-primary text-xs">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                Paste JD / Add Job
+              </button>
+            </div>
+          </div>
+
+          <div id="tracker-list" class="space-y-3"></div>
+        </section>
+
+        <!-- TAB 3: WHATSAPP QUEUE -->
+        <section id="tab-whatsapp" class="hidden space-y-5 jd-fade-in">
+          <div class="jd-card p-5 border-l-4 border-l-emerald-500">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="jd-pill bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
+                    <i data-lucide="shield-check" class="w-3 h-3"></i> Zero Ban Risk · Rs 0 Cost
+                  </span>
+                  <span class="jd-pill bg-slate-100 dark:bg-slate-800 jd-muted">wa.me 1-Click Mode</span>
+                </div>
+                <h2 class="text-xl font-extrabold">WhatsApp Batch Message Queue</h2>
+                <p class="text-xs sm:text-sm jd-muted">
+                  Job list mein jinka phone/WhatsApp number (<code class="font-mono">apply_phone</code>) available hai, unke liye auto-cleaned <code class="font-mono">+91</code> numbers, scam checks aur ready messages.
+                  WhatsApp Business Cloud API abhi connected nahi hai, isliye click karte hi WhatsApp pre-filled khulta hai — bas Send dabao!
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button id="btn-wa-add-job" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold hover:border-emerald-500 transition" style="border-color: var(--jd-border)">
+                  <i data-lucide="phone-call" class="w-4 h-4 text-emerald-600"></i>
+                  Add Job w/ Number
+                </button>
+                <button id="btn-wa-launch-next" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl jd-btn-wa text-xs shadow-sm">
+                  <i data-lucide="send" class="w-4 h-4"></i>
+                  Launch Next Pending
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="wa-stats" class="grid grid-cols-3 gap-3"></div>
+          <div id="wa-ready-list" class="space-y-3"></div>
+
+          <div class="space-y-2.5 pt-2">
+            <h3 class="text-sm font-bold flex items-center gap-2 jd-muted">
+              <i data-lucide="phone-off" class="w-4 h-4"></i>
+              Skipped — Number Available Nahi Hai
+            </h3>
+            <div id="wa-skipped-list" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: AI ASSISTANT (FULL VIEW) -->
+        <section id="tab-assistant" class="hidden jd-fade-in">
+          <div class="jd-card overflow-hidden flex flex-col" style="height: calc(100vh - 10.5rem); min-height: 520px;">
+            <div class="px-4 sm:px-5 py-3.5 border-b flex items-center justify-between gap-3" style="border-color: var(--jd-border)">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white shrink-0">
+                  <i data-lucide="bot" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                  <div class="font-bold text-sm truncate">AI Career Assistant (Job Dhundo)</div>
+                  <div id="assistant-mode-badge" class="text-[11px] jd-muted truncate">Ready · Job search, Best-job apply &amp; Batch WhatsApp scan</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button id="btn-tts-toggle" title="Toggle voice replies" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold" style="border-color: var(--jd-border)">
+                  <i data-lucide="volume-x" class="w-3.5 h-3.5"></i>
+                  <span class="hidden sm:inline">TTS Off</span>
+                </button>
+                <button id="btn-clear-chat" title="Clear conversation" class="p-1.5 rounded-lg border jd-muted hover:text-rose-500 transition" style="border-color: var(--jd-border)">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="px-4 py-2.5 border-b flex flex-wrap gap-2 jd-surface-2" style="border-color: var(--jd-border)">
+              <button data-prompt="Remote Python Data Science fresher jobs dhundo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">🔍 Jobs dhundo</button>
+              <button data-prompt="Best job apply karo mere behalf pe" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">🚀 Best job apply karo</button>
+              <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-emerald-500 transition" style="border-color: var(--jd-border)">💬 Batch WhatsApp scan</button>
+              <button data-prompt="Mere saved jobs aur follow-ups dikhao" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">📋 Follow-ups dikhao</button>
+            </div>
+
+            <div id="assistant-messages" class="flex-1 overflow-y-auto jd-scrollbar p-4 sm:p-5 space-y-4"></div>
+
+            <form id="assistant-form" class="p-3 sm:p-4 border-t flex items-center gap-2 jd-surface" style="border-color: var(--jd-border)">
+              <button type="button" id="btn-voice-mic" title="Speak Hindi/English" class="p-2.5 rounded-xl border hover:border-indigo-400 transition shrink-0" style="border-color: var(--jd-border)">
+                <i data-lucide="mic" class="w-4 h-4"></i>
+              </button>
+              <input id="assistant-input" type="text" placeholder="Type command e.g. 'best job apply karo' or 'whatsapp msg bhejo'..." class="jd-input flex-1 rounded-xl px-3.5 py-2.5 text-sm" />
+              <button type="submit" class="jd-btn-primary rounded-xl px-4 py-2.5 text-sm inline-flex items-center gap-1.5 shrink-0">
+                <i data-lucide="send" class="w-4 h-4"></i>
+                <span class="hidden sm:inline">Send</span>
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 5: PROFILE & INTEGRATIONS -->
+        <section id="tab-profile" class="hidden space-y-5 jd-fade-in">
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+            <form id="profile-form" class="xl:col-span-2 jd-card p-5 sm:p-6 space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h2 class="text-lg font-extrabold">Candidate Profile &amp; Resume</h2>
+                  <p class="text-xs jd-muted">Used to auto-score jobs, write personalized emails, WhatsApp drafts, and guide the AI Assistant.</p>
+                </div>
+                <button type="submit" class="jd-btn-primary rounded-xl px-4 py-2 text-xs">Save Profile</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Full Name</label>
+                  <input id="prof-name" type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Email</label>
+                  <input id="prof-email" type="email" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Phone / WhatsApp</label>
+                  <input id="prof-phone" type="text" placeholder="+91..." class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Target Role</label>
+                  <input id="prof-role" type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Experience Level</label>
+                  <input id="prof-exp" type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Preferred Location</label>
+                  <input id="prof-loc" type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Notice Period</label>
+                  <input id="prof-notice" type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Expected CTC</label>
+                  <input id="prof-ctc" type="text" placeholder="e.g. 6-8 LPA" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-semibold mb-1">Skills (comma separated)</label>
+                  <input id="prof-skills" type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-semibold mb-1">Shareable Resume Link (Google Doc / Drive)</label>
+                  <input id="prof-resume" type="url" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Portfolio / GitHub URL</label>
+                  <input id="prof-portfolio" type="url" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1">LinkedIn URL</label>
+                  <input id="prof-linkedin" type="url" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-semibold mb-1">Short Bio</label>
+                  <textarea id="prof-bio" rows="3" class="jd-input w-full rounded-xl px-3 py-2 text-sm"></textarea>
+                </div>
+              </div>
+            </form>
+
+            <div class="space-y-4">
+              <div class="jd-card p-5 space-y-3">
+                <h3 class="font-bold text-sm flex items-center gap-2">
+                  <i data-lucide="plug-zap" class="w-4 h-4 text-indigo-500"></i>
+                  Connected Integrations
+                </h3>
+                <div id="integration-list" class="space-y-2.5 text-xs"></div>
+              </div>
+              <div class="jd-card p-5 space-y-2.5 text-xs">
+                <h3 class="font-bold text-sm flex items-center gap-2">
+                  <i data-lucide="terminal" class="w-4 h-4 text-emerald-500"></i>
+                  Connect Live n8n Bridge
+                </h3>
+                <p class="jd-muted leading-relaxed">
+                  To enable live bidirectional <code class="font-mono">job_hunt_log</code> sync, 1-click Gmail sending, and your n8n GPT + web search AI Career Assistant:
+                </p>
+                <ol class="list-decimal list-inside space-y-1 jd-muted">
+                  <li>Copy <code class="font-mono">.env.example</code> to <code class="font-mono">.env</code></li>
+                  <li>Set <code class="font-mono">N8N_JOB_DHUNDO_API_KEY</code> to the value of your n8n Header Auth credential (<code class="font-mono">X-Voice-Key</code>)</li>
+                  <li>Restart Django (<code class="font-mono">python3 manage.py runserver</code>)</li>
+                </ol>
+                <div class="pt-1 text-[11px] font-mono break-all p-2.5 rounded-lg jd-surface-2 border" style="border-color: var(--jd-border)">
+                  https://satish166.app.n8n.cloud/webhook/job-dhundo-api
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Nav -->
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 jd-surface border-t px-2 py-1.5 grid grid-cols-5">
+    <button data-tab="discover" class="jd-mobile-nav-btn active">
+      <i data-lucide="search" class="w-5 h-5"></i>
+      <span>Discover</span>
+    </button>
+    <button data-tab="tracker" class="jd-mobile-nav-btn">
+      <i data-lucide="layout-list" class="w-5 h-5"></i>
+      <span>Tracker</span>
+    </button>
+    <button data-tab="whatsapp" class="jd-mobile-nav-btn">
+      <i data-lucide="message-circle" class="w-5 h-5"></i>
+      <span>WhatsApp</span>
+    </button>
+    <button data-tab="assistant" class="jd-mobile-nav-btn">
+      <i data-lucide="bot" class="w-5 h-5"></i>
+      <span>Assistant</span>
+    </button>
+    <button data-tab="profile" class="jd-mobile-nav-btn">
+      <i data-lucide="user-cog" class="w-5 h-5"></i>
+      <span>Profile</span>
+    </button>
+  </nav>
+
+  <!-- Slide-over AI Assistant Drawer -->
+  <div id="assistant-drawer-backdrop" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-40"></div>
+  <aside id="assistant-drawer" class="fixed top-0 right-0 bottom-0 w-full max-w-md jd-surface border-l z-50 transform translate-x-full transition-transform duration-250 flex flex-col shadow-2xl">
+    <div class="px-4 py-3.5 border-b flex items-center justify-between" style="border-color: var(--jd-border)">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <div class="font-bold text-sm">AI Career Assistant</div>
+          <div class="text-[11px] jd-muted">Search, apply &amp; WhatsApp on your behalf</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-expand-assistant" title="Open full view" class="p-1.5 rounded-lg jd-muted hover:text-indigo-500">
+          <i data-lucide="maximize-2" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-close-drawer" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+    <div class="px-3 py-2 border-b flex flex-wrap gap-1.5 jd-surface-2" style="border-color: var(--jd-border)">
+      <button data-prompt="Best job apply karo mere behalf pe" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface" style="border-color: var(--jd-border)">🚀 Best job apply</button>
+      <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface" style="border-color: var(--jd-border)">💬 WhatsApp all #</button>
+    </div>
+    <div id="drawer-messages" class="flex-1 overflow-y-auto jd-scrollbar p-4 space-y-3"></div>
+    <form id="drawer-form" class="p-3 border-t flex items-center gap-2" style="border-color: var(--jd-border)">
+      <input id="drawer-input" type="text" placeholder="Ask assistant anything..." class="jd-input flex-1 rounded-xl px-3 py-2 text-sm" />
+      <button type="submit" class="jd-btn-primary rounded-xl px-3.5 py-2 text-sm">Send</button>
+    </form>
+  </aside>
+
+  <!-- Apply & Direct Email Modal -->
+  <div id="apply-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm p-4 flex items-center justify-center">
+    <div class="jd-surface border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto jd-scrollbar p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <span class="jd-pill bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 mb-1">1-Click Apply &amp; Direct Email</span>
+          <h3 id="apply-modal-title" class="text-lg font-extrabold">Job Title</h3>
+          <p id="apply-modal-meta" class="text-xs jd-muted"></p>
+        </div>
+        <button id="btn-close-apply" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div id="apply-modal-warnings" class="space-y-2"></div>
+
+      <div class="grid grid-cols-1 gap-3">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Recruiter Email (To)</label>
+          <input id="apply-to" type="email" placeholder="hr@company.com (leave blank if only link/WhatsApp)" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Email Subject</label>
+          <input id="apply-subject" type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Application Message / Cover Note</label>
+          <textarea id="apply-body" rows="8" class="jd-input w-full rounded-xl px-3 py-2 text-sm font-mono text-xs leading-relaxed"></textarea>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 pt-2 border-t" style="border-color: var(--jd-border)">
+        <button id="btn-send-gmail" class="jd-btn-primary rounded-xl px-4 py-2.5 text-xs inline-flex items-center gap-1.5">
+          <i data-lucide="mail-check" class="w-4 h-4"></i>
+          Confirm &amp; Send Gmail
+        </button>
+        <a id="btn-open-mailto" href="#" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+          <i data-lucide="mail" class="w-4 h-4"></i>
+          Open Mail App (mailto:)
+        </a>
+        <a id="btn-apply-wa" href="#" target="_blank" rel="noopener noreferrer" class="hidden jd-btn-wa rounded-xl px-3.5 py-2.5 text-xs inline-flex items-center gap-1.5">
+          <i data-lucide="message-circle" class="w-4 h-4"></i>
+          WhatsApp
+        </a>
+        <a id="btn-apply-official" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+          <i data-lucide="external-link" class="w-4 h-4"></i>
+          Official Apply Link
+        </a>
+        <button id="btn-copy-draft" class="ml-auto inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-semibold" style="border-color: var(--jd-border)">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+          Copy
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Paste JD Modal -->
+  <div id="add-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm p-4 flex items-center justify-center">
+    <div class="jd-surface border rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto jd-scrollbar p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <span class="jd-pill bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 mb-1">Smart JD &amp; Post Parser</span>
+          <h3 class="text-lg font-extrabold">Add Job or Paste Post Text</h3>
+          <p class="text-xs jd-muted">Paste a LinkedIn, Naukri, WhatsApp group, or Telegram post — we auto-extract phone, email, URL &amp; scam warnings.</p>
+        </div>
+        <button id="btn-close-add" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-2">
+        <textarea id="paste-jd-text" rows="4" placeholder="Paste raw job post here (e.g. 'Hiring Python/ML Intern at Acme AI, Remote. WhatsApp CV on +91 9876543210 or hr@acme.ai')..." class="jd-input w-full rounded-xl px-3 py-2 text-xs"></textarea>
+        <div class="flex items-center justify-between gap-2">
+          <div id="parse-alerts" class="text-xs"></div>
+          <button id="btn-parse-jd" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 transition">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            Auto-Extract Fields
+          </button>
+        </div>
+      </div>
+
+      <form id="add-job-form" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t" style="border-color: var(--jd-border)">
+        <input id="add-dedupe" type="hidden" />
+        <div>
+          <label class="block text-xs font-semibold mb-1">Job Title *</label>
+          <input id="add-title" required type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Company *</label>
+          <input id="add-company" required type="text" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Location</label>
+          <input id="add-location" type="text" placeholder="Remote / Chandigarh / Bengaluru" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Source</label>
+          <input id="add-source" type="text" value="User Paste" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Recruiter WhatsApp / Phone</label>
+          <input id="add-phone" type="text" placeholder="+919876543210" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Recruiter Email</label>
+          <input id="add-email" type="email" placeholder="hr@company.com" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold mb-1">Apply URL</label>
+          <input id="add-url" type="url" placeholder="https://..." class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Status</label>
+          <select id="add-status" class="jd-input w-full rounded-xl px-3 py-2 text-sm">
+            <option value="saved">Saved</option>
+            <option value="applied">Applied</option>
+            <option value="interview">Interview</option>
+            <option value="offer">Offer</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Match Score (0-10)</label>
+          <input id="add-score" type="number" min="0" max="10" value="7" class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold mb-1">Notes / Fit Reason</label>
+          <input id="add-reason" type="text" placeholder="Skills match, referral, expiry note..." class="jd-input w-full rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-add" class="px-4 py-2 rounded-xl border text-xs font-semibold" style="border-color: var(--jd-border)">Cancel</button>
+          <button type="submit" class="jd-btn-primary px-5 py-2 rounded-xl text-xs">Save to Tracker &amp; Sync</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-stack" class="fixed top-20 left-4 right-4 sm:left-auto sm:right-4 z-[60] space-y-2 sm:max-w-sm pointer-events-none"></div>
+
+  <script src="{% static 'js/app.js' %}"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+[
+  {
+    "dedupe_key": "digitalxnode|frontend-developer",
+    "title": "Frontend Developer",
+    "company": "DigitalXNode",
+    "job_location": "Remote, India",
+    "apply_url": "https://in.linkedin.com/jobs/view/frontend-developer-remote-jobs-in-india-at-digitalxnode-4499856451",
+    "apply_email": "apply@digitalxnode.com",
+    "apply_phone": "",
+    "source": "LinkedIn",
+    "score": 6,
+    "status": "applied",
+    "reason": "Sent an availability enquiry expressing interest; listing reportedly expired.",
+    "run_date": "2026-12-22",
+    "followup_due": "2026-12-29"
+  },
+  {
+    "dedupe_key": "scalewave|machine-learning-engineer",
+    "title": "Machine Learning Engineer",
+    "company": "Scalewave",
+    "job_location": "Coimbatore, office",
+    "apply_url": "https://in.linkedin.com/jobs/view/machine-learning-engineer-at-scalewave-4495318527",
+    "apply_email": "hr@scalewave.ai",
+    "apply_phone": "",
+    "source": "LinkedIn",
+    "score": 8,
+    "status": "applied",
+    "reason": "Application sent for ML / Quant Research internship; listing title differs.",
+    "run_date": "2026-12-21",
+    "followup_due": "2026-12-28"
+  },
+  {
+    "dedupe_key": "test-co|junior-data-analyst-test",
+    "title": "Junior Data Analyst (Test)",
+    "company": "Test Co",
+    "job_location": "Remote",
+    "apply_url": "https://example.com/resume.pdf",
+    "apply_email": "demo@example.com",
+    "apply_phone": "",
+    "source": "Manual Test",
+    "score": 8,
+    "status": "applied",
+    "reason": "Workflow end-to-end test entry from Execution #17",
+    "run_date": "2026-12-18",
+    "followup_due": "2026-12-25"
+  }
+]

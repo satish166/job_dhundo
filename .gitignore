@@ -1,0 +1,20 @@
+# Python / Django
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
+
+# Secrets
+.env
+.env.local
+
+# IDE / OS
+.DS_Store
+.vscode/
+.idea/
+.vercel/
+*.log
