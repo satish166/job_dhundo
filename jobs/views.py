@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 from datetime import datetime
 
@@ -40,7 +41,15 @@ from .services.utils import (
 
 
 def _get_profile() -> UserProfile:
-    profile, _ = UserProfile.objects.get_or_create(pk=1)
+    profile, _ = UserProfile.objects.get_or_create(
+        pk=1,
+        defaults={
+            'full_name': os.getenv('DEFAULT_PROFILE_NAME', '').strip() or 'Your Name',
+            'email': os.getenv('DEFAULT_PROFILE_EMAIL', '').strip(),
+            'phone': os.getenv('DEFAULT_PROFILE_PHONE', '').strip(),
+            'resume_url': os.getenv('DEFAULT_RESUME_URL', '').strip(),
+        },
+    )
     return profile
 
 
@@ -159,7 +168,6 @@ def index(request):
         'jobs/index.html',
         {
             'initial_status': get_integration_status(),
-            'career_assistant_url': settings.N8N_CAREER_ASSISTANT_URL,
             'profile_name': profile.full_name,
         },
     )

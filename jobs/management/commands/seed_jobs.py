@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from django.conf import settings
@@ -11,7 +12,15 @@ class Command(BaseCommand):
     help = 'Seed default candidate profile and real job_hunt_log rows into SQLite.'
 
     def handle(self, *args, **options):
-        profile, created = UserProfile.objects.get_or_create(pk=1)
+        profile, created = UserProfile.objects.get_or_create(
+            pk=1,
+            defaults={
+                'full_name': os.getenv('DEFAULT_PROFILE_NAME', '').strip() or 'Your Name',
+                'email': os.getenv('DEFAULT_PROFILE_EMAIL', '').strip(),
+                'phone': os.getenv('DEFAULT_PROFILE_PHONE', '').strip(),
+                'resume_url': os.getenv('DEFAULT_RESUME_URL', '').strip(),
+            },
+        )
         if created:
             self.stdout.write(self.style.SUCCESS(f'Created default profile: {profile}'))
         else:
