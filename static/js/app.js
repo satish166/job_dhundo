@@ -917,9 +917,9 @@
     refreshIcons();
   }
 
-  async function sendAssistantMessage(rawText) {
+  async function sendAssistantMessage(rawText, opts = {}) {
     const message = String(rawText || '').trim();
-    if (!message) return;
+    if (!message) return '';
     state.messages.push({ id: 'tmp-u-' + Date.now(), role: 'user', content: message });
     state.messages.push({ id: 'tmp-a', role: 'assistant', content: 'Soch raha hoon...', source: state.status.n8nConfigured ? 'n8n' : 'local' });
     renderMessages();
@@ -936,25 +936,25 @@
       state.messages = state.messages.filter((m) => m.id !== 'tmp-a');
       state.messages.push(data.assistantMessage);
       renderMessages();
-      if (state.ttsEnabled && 'speechSynthesis' in window) {
-        const clean = (data.assistantMessage.content || '').replace(/[*_`#]/g, '').slice(0, 280);
-        const utter = new SpeechSynthesisUtterance(clean);
-        utter.lang = 'hi-IN';
-        window.speechSynthesis.speak(utter);
+      const replyText = data.assistantMessage?.content || '';
+      if (!opts.skipTts && state.ttsEnabled && 'speechSynthesis' in window) {
+        speakText(replyText);
       }
       if (data.n8nError) toast(`Fallback to local mode: ${data.n8nError}`, 'warn');
+      return replyText;
     } catch (err) {
       state.messages = state.messages.filter((m) => m.id !== 'tmp-a');
       toast(err.message, 'error');
       renderMessages();
+      return `Error: ${err.message}`;
     }
   }
 
   function updateFabVisibility(drawerOpen = false) {
+    const cluster = document.getElementById('jd-fab-cluster');
     const fab = document.getElementById('btn-fab-assistant');
-    if (!fab) return;
-    const hide = drawerOpen || state.activeTab === 'assistant';
-    fab.classList.toggle('hidden', hide);
+    if (fab) fab.classList.toggle('hidden', drawerOpen || state.activeTab === 'assistant');
+    if (cluster) cluster.classList.toggle('hidden', drawerOpen || voice.active);
   }
 
   function openDrawer() {
@@ -970,27 +970,459 @@
     updateFabVisibility(false);
   }
 
-  function initVoiceMic() {
-    const btn = document.getElementById('btn-voice-mic');
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      btn.addEventListener('click', () => toast('Browser voice recognition not supported here.', 'warn'));
+  // --- Live Talking Voice Assistant (Hands-Free 2-Way Voice + Command Execution) ---
+  const voice = {
+    active: false,
+    muted: false,
+    busy: false,
+    mode: 'idle', // idle | listening | thinking | speaking
+    lang: 'hi-IN',
+    rec: null,
+    restartTimer: null,
+    speakGuardTimer: null,
+  };
+
+  function getSpeechRecCtor() {
+    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  }
+
+  function pickPreferredVoice(lang) {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    return (
+      voices.find((v) => v.lang?.toLowerCase() === lang.toLowerCase())
+      || voices.find((v) => v.lang?.toLowerCase().startsWith('hi'))
+      || voices.find((v) => v.lang?.toLowerCase() === 'en-in')
+      || voices.find((v) => v.lang?.toLowerCase().startsWith('en'))
+      || null
+    );
+  }
+
+  function cleanTextForSpeech(text) {
+    return String(text || '')
+      .replace(/https?:\/\/\S+/gi, 'link screen par hai')
+      .replace(/mailto:\S+/gi, 'email link screen par hai')
+      .replace(/[*_`#|>[\]()]/g, ' ')
+      .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 380);
+  }
+
+  function stopSpeaking() {
+    if (voice.speakGuardTimer) {
+      clearTimeout(voice.speakGuardTimer);
+      voice.speakGuardTimer = null;
+    }
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+  }
+
+  function speakText(rawText, onDone) {
+    if (!('speechSynthesis' in window)) {
+      if (onDone) onDone();
       return;
     }
-    btn.addEventListener('click', () => {
-      const rec = new SR();
-      rec.lang = 'hi-IN';
-      rec.interimResults = false;
-      btn.classList.add('border-rose-500', 'text-rose-500');
-      toast('Listening... speak in Hindi or English', 'info');
-      rec.onresult = (ev) => {
-        const text = ev.results?.[0]?.[0]?.transcript || '';
-        document.getElementById('assistant-input').value = text;
-        if (text) sendAssistantMessage(text);
-      };
-      rec.onerror = () => toast('Could not capture audio.', 'warn');
-      rec.onend = () => btn.classList.remove('border-rose-500', 'text-rose-500');
+    stopSpeaking();
+    const spoken = cleanTextForSpeech(rawText);
+    if (!spoken) {
+      if (onDone) onDone();
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(spoken);
+    utter.lang = voice.lang;
+    utter.rate = 1.03;
+    utter.pitch = 1.0;
+    const v = pickPreferredVoice(voice.lang);
+    if (v) utter.voice = v;
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      if (voice.speakGuardTimer) {
+        clearTimeout(voice.speakGuardTimer);
+        voice.speakGuardTimer = null;
+      }
+      if (onDone) onDone();
+    };
+    utter.onend = done;
+    utter.onerror = done;
+    // Safety guard in case a mobile browser swallows onend
+    voice.speakGuardTimer = setTimeout(done, Math.min(28000, Math.max(4500, spoken.length * 100)));
+    window.speechSynthesis.speak(utter);
+  }
+
+  function setVoiceUi(mode, label, hint) {
+    voice.mode = mode;
+    const orb = document.getElementById('voice-orb');
+    const icon = document.getElementById('voice-orb-icon');
+    const labelEl = document.getElementById('voice-state-label');
+    const hintEl = document.getElementById('voice-state-hint');
+    if (orb) orb.className = `jd-voice-orb jd-orb-${mode} w-28 h-28 rounded-full flex items-center justify-center text-white shadow-2xl transition active:scale-95 focus:outline-none`;
+    if (icon) {
+      const iconName = mode === 'listening' ? 'mic' : mode === 'thinking' ? 'loader-2' : mode === 'speaking' ? 'volume-2' : 'mic-off';
+      icon.setAttribute('data-lucide', iconName);
+      icon.classList.toggle('animate-spin', mode === 'thinking');
+    }
+    if (labelEl) labelEl.textContent = label || (mode === 'listening' ? 'Sun raha hoon...' : mode === 'thinking' ? 'Kaam kar raha hoon...' : mode === 'speaking' ? 'Bol raha hoon...' : 'Paused');
+    if (hintEl) hintEl.textContent = hint || (mode === 'speaking' ? 'Beech mein bolne/rokne ke liye orb tap karo' : mode === 'listening' ? 'Hindi, Hinglish ya English mein command bolo' : 'Tap orb to resume');
+    refreshIcons();
+  }
+
+  function stopRecognition() {
+    if (voice.restartTimer) {
+      clearTimeout(voice.restartTimer);
+      voice.restartTimer = null;
+    }
+    if (voice.rec) {
+      try {
+        voice.rec.onend = null;
+        voice.rec.onerror = null;
+        voice.rec.onresult = null;
+        voice.rec.stop();
+      } catch (_) {}
+      voice.rec = null;
+    }
+  }
+
+  function scheduleListen(delayMs = 350) {
+    if (!voice.active || voice.muted || voice.busy || voice.mode === 'speaking') return;
+    if (voice.restartTimer) clearTimeout(voice.restartTimer);
+    voice.restartTimer = setTimeout(() => startVoiceListening(), delayMs);
+  }
+
+  function speakAndContinue(text) {
+    const aiCap = document.getElementById('voice-ai-caption');
+    if (aiCap) aiCap.textContent = text;
+    if (!voice.active) return;
+    setVoiceUi('speaking', 'Bol raha hoon...', 'Stop karne ke liye orb tap karo');
+    speakText(text, () => {
+      voice.busy = false;
+      if (voice.active && !voice.muted) {
+        scheduleListen(320);
+      } else if (voice.active) {
+        setVoiceUi('idle', 'Mic Paused', 'Tap orb or Resume Mic');
+      }
+    });
+  }
+
+  function startVoiceListening() {
+    if (!voice.active || voice.muted || voice.busy) return;
+    const SR = getSpeechRecCtor();
+    if (!SR) {
+      setVoiceUi('idle', 'Voice Not Supported', 'Use Chrome/Edge browser on desktop or Android');
+      toast('Is browser mein Speech Recognition available nahi hai (Chrome/Edge use karo).', 'warn');
+      return;
+    }
+    stopRecognition();
+    const rec = new SR();
+    voice.rec = rec;
+    rec.lang = voice.lang;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.continuous = false;
+
+    let finalText = '';
+    setVoiceUi('listening', 'Sun raha hoon...', 'Bolo e.g. "Python jobs dhundo" ya "Tracker kholo"');
+
+    rec.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const piece = ev.results[i][0]?.transcript || '';
+        if (ev.results[i].isFinal) finalText += ' ' + piece;
+        else interim += piece;
+      }
+      const display = (finalText + ' ' + interim).trim();
+      const cap = document.getElementById('voice-user-caption');
+      if (cap && display) {
+        cap.textContent = display;
+        cap.classList.remove('jd-muted');
+      }
+    };
+
+    rec.onerror = (ev) => {
+      const err = ev?.error || '';
+      if (err === 'not-allowed' || err === 'service-not-allowed') {
+        voice.muted = true;
+        setVoiceUi('idle', 'Mic Blocked', 'Browser lock icon se Microphone Allow karo');
+        toast('Mic permission blocked hai — address bar se Allow karo.', 'error');
+        return;
+      }
+      if (err === 'no-speech' || err === 'aborted') {
+        scheduleListen(500);
+        return;
+      }
+      scheduleListen(700);
+    };
+
+    rec.onend = () => {
+      if (voice.rec === rec) voice.rec = null;
+      const spoken = finalText.trim();
+      if (spoken && voice.active && !voice.busy) {
+        handleVoiceCommand(spoken);
+      } else if (voice.active && !voice.muted && !voice.busy && voice.mode !== 'speaking') {
+        scheduleListen(450);
+      }
+    };
+
+    try {
       rec.start();
+    } catch (_) {
+      scheduleListen(700);
+    }
+  }
+
+  function extractVoiceSearchQuery(lower) {
+    const cleaned = lower
+      .replace(/\b(search|find|dhundo|dhund|dhundh|dikhao|batao|jobs?|openings?|vacancy|vacancies|fetch|karo|ke|liye|mere|mujhe|please|pls|chahiye|koi|acchi|nayi|latest|new|live|on|for|in|me|mein|par|pe)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned || (document.getElementById('search-query')?.value || 'python data science');
+  }
+
+  async function handleVoiceCommand(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return;
+    const lower = text.toLowerCase();
+    voice.busy = true;
+    stopRecognition();
+    stopSpeaking();
+
+    const userCap = document.getElementById('voice-user-caption');
+    if (userCap) {
+      userCap.textContent = text;
+      userCap.classList.remove('jd-muted');
+    }
+    setVoiceUi('thinking', 'Command chala raha hoon...', text.slice(0, 60));
+
+    // 1. Stop / close voice mode
+    if (/^(stop|exit|bye|band karo|band kar|call kaato|chup|close voice|voice band|stop listening)\b|\b(band karo|call kaato|goodbye)\b/.test(lower)) {
+      const byeMsg = 'Theek hai, live voice mode band kar raha hoon. Jab zaroorat ho mic button daba dena!';
+      const aiCap = document.getElementById('voice-ai-caption');
+      if (aiCap) aiCap.textContent = byeMsg;
+      setVoiceUi('speaking', 'Bye!', '');
+      speakText(byeMsg, () => stopLiveVoice());
+      return;
+    }
+
+    // 2. Theme commands
+    if (/\b(dark mode|night mode|dark theme|black mode)\b/.test(lower)) {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('jd_theme', 'dark');
+      refreshIcons();
+      speakAndContinue('Dark mode on kar diya hai.');
+      return;
+    }
+    if (/\b(light mode|day mode|white mode|light theme)\b/.test(lower)) {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('jd_theme', 'light');
+      refreshIcons();
+      speakAndContinue('Light mode on kar diya hai.');
+      return;
+    }
+
+    // 3. Export CSV / Sync / Add Job modal
+    if (/\b(export csv|download csv|csv download)\b/.test(lower)) {
+      window.location.href = '/api/jobs/export/';
+      speakAndContinue('Job tracker ki CSV file download ho rahi hai.');
+      return;
+    }
+    if (/\b(sync n8n|sync karo|n8n sync|tracker sync)\b/.test(lower)) {
+      await loadTracker(true);
+      speakAndContinue(`Tracker sync ho gaya! Total ${state.counts.total || 0} jobs hain.`);
+      return;
+    }
+    if (/\b(paste jd|add job|naya job|job add)\b/.test(lower)) {
+      openAddModal();
+      speakAndContinue('Add Job window khol di hai. Post paste kar do!');
+      return;
+    }
+
+    // 4. Filter / Sort Discover Jobs
+    if (/\b(only phone|phone wale|whatsapp wale|number wale jobs)\b/.test(lower)) {
+      switchTab('discover');
+      const sel = document.getElementById('filter-contact');
+      if (sel) sel.value = 'phone';
+      renderDiscovered();
+      const cnt = state.discovered.filter((j) => Boolean(j.apply_phone)).length;
+      speakAndContinue(cnt ? `Phone number wali ${cnt} jobs filter kar di hain.` : 'Is search mein phone number wali job nahi mili. Niche LinkedIn plus 91 launcher se posts khol sakte ho.');
+      return;
+    }
+    if (/\b(only email|email wale|mail wale jobs)\b/.test(lower)) {
+      switchTab('discover');
+      const sel = document.getElementById('filter-contact');
+      if (sel) sel.value = 'email';
+      renderDiscovered();
+      const cnt = state.discovered.filter((j) => Boolean(j.apply_email)).length;
+      speakAndContinue(`Email wali ${cnt} jobs filter kar di hain.`);
+      return;
+    }
+    if (/\b(all contacts|filter hatao|saari jobs dikhao|reset filter)\b/.test(lower)) {
+      const sel = document.getElementById('filter-contact');
+      const src = document.getElementById('filter-source');
+      if (sel) sel.value = 'all';
+      if (src) src.value = 'all';
+      renderDiscovered();
+      speakAndContinue(`Saari ${state.discovered.length} jobs dikha raha hoon.`);
+      return;
+    }
+    if (/\b(newest|latest jobs|nayi jobs|new jobs)\b/.test(lower) && !/\b(dhundo|search|find)\b/.test(lower)) {
+      switchTab('discover');
+      const s = document.getElementById('sort-jobs');
+      if (s) s.value = 'newest';
+      renderDiscovered();
+      speakAndContinue('Jobs ko sabse nayi date ke hisaab se sort kar diya hai.');
+      return;
+    }
+
+    // 5. Navigation commands (unless explicitly asking assistant to draft/message)
+    if (/\b(whatsapp queue|whatsapp tab|whatsapp dikhao|whatsapp page|whatsapp kholo)\b/.test(lower)) {
+      switchTab('whatsapp');
+      await loadWhatsAppQueue();
+      const ready = state.waQueue.ready?.length || 0;
+      const skipped = state.waQueue.skipped?.length || 0;
+      speakAndContinue(`WhatsApp Queue khol di hai. ${ready} ready hain aur ${skipped} skipped kyunki number nahi tha.`);
+      return;
+    }
+    if (/\b(tracker|saved jobs|applied jobs|follow ?up|tracker kholo|list dikhao)\b/.test(lower) && !/\b(whatsapp|apply karo|email)\b/.test(lower)) {
+      switchTab('tracker');
+      await loadTracker(false);
+      speakAndContinue(`Job Tracker khol diya hai. Total ${state.counts.total || 0} jobs hain, ${state.counts.applied || 0} applied aur ${state.counts.withPhone || 0} mein phone number hai.`);
+      return;
+    }
+    if (/\b(profile kholo|profile page|settings kholo|profile dikhao)\b/.test(lower)) {
+      switchTab('profile');
+      speakAndContinue('Profile aur Integrations page khol diya hai.');
+      return;
+    }
+    if (/\b(discover kholo|home page|jobs page|discover page)\b/.test(lower)) {
+      switchTab('discover');
+      speakAndContinue('Discover Jobs page khol diya hai.');
+      return;
+    }
+    if (/\b(chat kholo|assistant page|full chat)\b/.test(lower)) {
+      switchTab('assistant');
+      speakAndContinue('Full AI Assistant chat khol diya hai.');
+      return;
+    }
+
+    // 6. Live multi-platform job search command
+    if (/\b(dhundo|dhundh|search|find|fetch)\b/.test(lower) && /\b(job|jobs|opening|openings|python|data|ml|ai|react|django|developer|analyst|engineer|intern|fresher|remote)\b/.test(lower)) {
+      const q = extractVoiceSearchQuery(lower);
+      switchTab('discover');
+      const inp = document.getElementById('search-query');
+      if (inp) inp.value = q;
+      const fresher = document.getElementById('search-fresher');
+      if (fresher && /\b(fresher|intern|entry)\b/.test(lower)) fresher.checked = true;
+      await searchJobs();
+      const top = state.discovered[0];
+      const msg = top
+        ? `${q} ke liye ${state.discovered.length} live jobs mil gayi! Top match hai ${top.title} at ${top.company}.`
+        : `${q} ke liye koi live API job nahi mili. Niche platform launchers se try karo.`;
+      speakAndContinue(msg);
+      return;
+    }
+
+    // 7. Everything else goes straight to the live connected n8n ai Career assistant!
+    const reply = await sendAssistantMessage(text, { skipTts: true });
+    speakAndContinue(reply || 'Done! Screen par reply dekh lo.');
+  }
+
+  function startLiveVoice() {
+    voice.active = true;
+    voice.muted = false;
+    voice.busy = false;
+    const muteBtn = document.getElementById('btn-voice-mute');
+    if (muteBtn) muteBtn.innerHTML = '<i data-lucide="mic-off" class="w-4 h-4"></i><span>Pause Mic</span>';
+    document.getElementById('voice-live-modal')?.classList.remove('hidden');
+    updateFabVisibility(false);
+    refreshIcons();
+    startVoiceListening();
+  }
+
+  function stopLiveVoice() {
+    voice.active = false;
+    voice.busy = false;
+    stopRecognition();
+    stopSpeaking();
+    document.getElementById('voice-live-modal')?.classList.add('hidden');
+    setVoiceUi('idle', 'Ready', '');
+    updateFabVisibility(!document.getElementById('assistant-drawer').classList.contains('translate-x-full'));
+  }
+
+  function initVoiceMic() {
+    const SR = getSpeechRecCtor();
+    const bindSingleShot = (btnId, targetInputId) => {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        if (!SR) return toast('Browser voice recognition not supported (use Chrome/Edge).', 'warn');
+        const rec = new SR();
+        rec.lang = voice.lang;
+        rec.interimResults = false;
+        btn.classList.add('border-rose-500', 'text-rose-500');
+        toast('Listening... speak in Hindi or English', 'info');
+        rec.onresult = (ev) => {
+          const text = ev.results?.[0]?.[0]?.transcript || '';
+          const inp = document.getElementById(targetInputId);
+          if (inp) inp.value = text;
+          if (text) sendAssistantMessage(text);
+        };
+        rec.onerror = () => toast('Could not capture audio.', 'warn');
+        rec.onend = () => btn.classList.remove('border-rose-500', 'text-rose-500');
+        rec.start();
+      });
+    };
+    bindSingleShot('btn-voice-mic', 'assistant-input');
+    bindSingleShot('btn-drawer-mic', 'drawer-input');
+
+    // Live Talking Mode launchers & controls
+    ['btn-fab-voice', 'btn-live-talk-tab', 'btn-live-talk-drawer'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('click', () => startLiveVoice());
+    });
+    document.getElementById('btn-voice-stop')?.addEventListener('click', stopLiveVoice);
+    document.getElementById('btn-voice-close')?.addEventListener('click', stopLiveVoice);
+    document.getElementById('btn-voice-lang')?.addEventListener('click', (e) => {
+      voice.lang = voice.lang === 'hi-IN' ? 'en-IN' : 'hi-IN';
+      e.currentTarget.textContent = voice.lang === 'hi-IN' ? 'HI / EN' : 'EN (IN)';
+      toast(`Voice language: ${voice.lang}`, 'info');
+      if (voice.active && voice.mode === 'listening') startVoiceListening();
+    });
+    document.getElementById('btn-voice-mute')?.addEventListener('click', (e) => {
+      voice.muted = !voice.muted;
+      if (voice.muted) {
+        stopRecognition();
+        stopSpeaking();
+        e.currentTarget.innerHTML = '<i data-lucide="mic" class="w-4 h-4"></i><span>Resume Mic</span>';
+        setVoiceUi('idle', 'Mic Paused', 'Tap Resume Mic or orb to talk');
+      } else {
+        e.currentTarget.innerHTML = '<i data-lucide="mic-off" class="w-4 h-4"></i><span>Pause Mic</span>';
+        voice.busy = false;
+        startVoiceListening();
+      }
+      refreshIcons();
+    });
+    document.getElementById('voice-orb')?.addEventListener('click', () => {
+      if (voice.mode === 'speaking') {
+        stopSpeaking();
+        voice.busy = false;
+        voice.muted = false;
+        startVoiceListening();
+      } else if (voice.mode === 'listening') {
+        stopRecognition();
+        voice.muted = true;
+        setVoiceUi('idle', 'Mic Paused', 'Tap orb to speak again');
+      } else if (!voice.busy) {
+        voice.muted = false;
+        startVoiceListening();
+      }
+    });
+    document.querySelectorAll('.voice-cmd-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (!voice.active) startLiveVoice();
+        handleVoiceCommand(chip.dataset.voiceCmd || chip.textContent);
+      });
     });
   }
 
@@ -1057,6 +1489,11 @@
         toast(res.message, 'success');
         document.getElementById('apply-modal').classList.add('hidden');
         await loadTracker(false);
+      } else if (res.pendingApproval) {
+        toast(res.message, 'success');
+        document.getElementById('apply-modal').classList.add('hidden');
+      } else if (res.cancelled) {
+        toast(res.message, 'info');
       } else {
         toast(res.message, 'warn');
         window.open(res.mailtoUrl, '_blank');

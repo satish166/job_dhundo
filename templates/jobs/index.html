@@ -296,6 +296,10 @@
                 </div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
+                <button id="btn-live-talk-tab" type="button" title="Start hands-free live voice mode" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm">
+                  <i data-lucide="audio-lines" class="w-3.5 h-3.5"></i>
+                  <span class="hidden sm:inline">Live Talk</span>
+                </button>
                 <button id="btn-tts-toggle" title="Toggle voice replies" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold" style="border-color: var(--jd-border)">
                   <i data-lucide="volume-x" class="w-3.5 h-3.5"></i>
                   <span class="hidden sm:inline">TTS Off</span>
@@ -448,6 +452,10 @@
         </div>
       </div>
       <div class="flex items-center gap-1.5">
+        <button id="btn-live-talk-drawer" type="button" title="Live Voice Talk Mode" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">
+          <i data-lucide="audio-lines" class="w-3.5 h-3.5"></i>
+          Talk
+        </button>
         <button id="btn-expand-assistant" title="Open full view" class="p-1.5 rounded-lg jd-muted hover:text-indigo-500">
           <i data-lucide="maximize-2" class="w-4 h-4"></i>
         </button>
@@ -462,7 +470,10 @@
     </div>
     <div id="drawer-messages" class="flex-1 overflow-y-auto jd-scrollbar p-4 space-y-3"></div>
     <form id="drawer-form" class="p-3 border-t flex items-center gap-2" style="border-color: var(--jd-border)">
-      <input id="drawer-input" type="text" placeholder="Ask assistant anything..." class="jd-input flex-1 rounded-xl px-3 py-2 text-sm" />
+      <button type="button" id="btn-drawer-mic" title="Speak command" class="p-2 rounded-xl border hover:border-emerald-500 transition shrink-0" style="border-color: var(--jd-border)">
+        <i data-lucide="mic" class="w-4 h-4"></i>
+      </button>
+      <input id="drawer-input" type="text" placeholder="Ask or speak a command..." class="jd-input flex-1 rounded-xl px-3 py-2 text-sm" />
       <button type="submit" class="jd-btn-primary rounded-xl px-3.5 py-2 text-sm">Send</button>
     </form>
   </aside>
@@ -604,15 +615,81 @@
     </div>
   </div>
 
-  <!-- Fixed Floating AI Assistant Button -->
-  <button id="btn-fab-assistant" type="button" aria-label="Open AI Career Assistant"
-    class="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 flex items-center gap-2.5 pl-3.5 pr-4 py-3 rounded-full jd-btn-primary shadow-2xl shadow-indigo-500/40 ring-1 ring-white/25 hover:scale-105 active:scale-95 transition">
-    <span class="relative flex items-center justify-center w-6 h-6">
-      <i data-lucide="bot" class="w-5 h-5"></i>
-      <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-indigo-600 jd-pulse-dot"></span>
-    </span>
-    <span class="text-xs sm:text-sm font-bold tracking-tight whitespace-nowrap">AI Assistant</span>
-  </button>
+  <!-- Fixed Floating AI Assistant & Live Voice Cluster -->
+  <div id="jd-fab-cluster" class="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 flex items-center gap-2">
+    <button id="btn-fab-voice" type="button" aria-label="Start Live Voice Assistant" title="Live Talking Assistant (Hindi / English)"
+      class="flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-2xl shadow-emerald-500/35 ring-1 ring-white/25 hover:scale-105 active:scale-95 transition">
+      <i data-lucide="mic" class="w-5 h-5"></i>
+    </button>
+    <button id="btn-fab-assistant" type="button" aria-label="Open AI Career Assistant"
+      class="flex items-center gap-2.5 pl-3.5 pr-4 py-3 rounded-full jd-btn-primary shadow-2xl shadow-indigo-500/40 ring-1 ring-white/25 hover:scale-105 active:scale-95 transition">
+      <span class="relative flex items-center justify-center w-6 h-6">
+        <i data-lucide="bot" class="w-5 h-5"></i>
+        <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-indigo-600 jd-pulse-dot"></span>
+      </span>
+      <span class="text-xs sm:text-sm font-bold tracking-tight whitespace-nowrap">AI Assistant</span>
+    </button>
+  </div>
+
+  <!-- Live Talking Voice Assistant HUD -->
+  <div id="voice-live-modal" class="hidden fixed inset-0 z-[55] bg-slate-950/75 backdrop-blur-md p-4 flex items-center justify-center">
+    <div class="w-full max-w-md rounded-3xl jd-surface border shadow-2xl p-6 text-center space-y-5 relative overflow-hidden">
+      <div class="flex items-center justify-between gap-2">
+        <div class="inline-flex items-center gap-2 text-xs font-bold">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 jd-pulse-dot"></span>
+          <span>Live Talking Assistant</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btn-voice-lang" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">HI / EN</button>
+          <button id="btn-voice-close" type="button" aria-label="Close voice assistant" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Animated Voice Orb (click to interrupt or toggle listen) -->
+      <div class="flex flex-col items-center justify-center py-4">
+        <button id="voice-orb" type="button" aria-label="Tap to speak or interrupt"
+          class="jd-voice-orb jd-orb-idle w-28 h-28 rounded-full flex items-center justify-center text-white shadow-2xl transition active:scale-95 focus:outline-none">
+          <i id="voice-orb-icon" data-lucide="mic" class="w-10 h-10"></i>
+        </button>
+        <div id="voice-state-label" class="mt-4 text-sm font-extrabold tracking-tight">Ready</div>
+        <div id="voice-state-hint" class="text-[11px] jd-muted mt-0.5">Tap orb or start speaking in Hindi / English</div>
+      </div>
+
+      <!-- Live Captions -->
+      <div class="space-y-2 text-left">
+        <div class="p-3 rounded-2xl jd-surface-2 border min-h-[48px]" style="border-color: var(--jd-border)">
+          <div class="text-[10px] uppercase tracking-wider font-bold jd-muted mb-0.5">You said</div>
+          <div id="voice-user-caption" class="text-xs font-semibold leading-relaxed jd-muted">Listening for your voice...</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800/60 min-h-[58px] max-h-32 overflow-y-auto jd-scrollbar">
+          <div class="text-[10px] uppercase tracking-wider font-bold text-indigo-600 dark:text-indigo-300 mb-0.5">Assistant</div>
+          <div id="voice-ai-caption" class="text-xs leading-relaxed">Bolo: "Remote Python jobs dhundo", "Tracker kholo", "WhatsApp queue", ya "Best job apply karo".</div>
+        </div>
+      </div>
+
+      <!-- Voice Command Quick Chips -->
+      <div class="flex flex-wrap justify-center gap-1.5">
+        <button type="button" data-voice-cmd="Python fresher jobs dhundo" class="voice-cmd-chip text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"Jobs dhundo"</button>
+        <button type="button" data-voice-cmd="WhatsApp queue dikhao" class="voice-cmd-chip text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-emerald-400 transition" style="border-color: var(--jd-border)">"WhatsApp queue"</button>
+        <button type="button" data-voice-cmd="Tracker kholo" class="voice-cmd-chip text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"Tracker kholo"</button>
+        <button type="button" data-voice-cmd="Best job apply karo" class="voice-cmd-chip text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"Best job apply"</button>
+      </div>
+
+      <!-- Controls -->
+      <div class="flex items-center justify-center gap-2.5 pt-1">
+        <button id="btn-voice-mute" type="button" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-bold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+          <i data-lucide="mic-off" class="w-4 h-4"></i>
+          <span>Pause Mic</span>
+        </button>
+        <button id="btn-voice-stop" type="button" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-lg shadow-rose-600/25">
+          <i data-lucide="phone-off" class="w-4 h-4"></i>
+          <span>End Call</span>
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- Toast Stack -->
   <div id="toast-stack" class="fixed top-20 left-4 right-4 sm:left-auto sm:right-4 z-[60] space-y-2 sm:max-w-sm pointer-events-none"></div>

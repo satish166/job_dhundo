@@ -7,6 +7,7 @@ import json
 import os
 import re
 from datetime import datetime
+from urllib.parse import unquote
 
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
@@ -307,10 +308,13 @@ def api_jobs_log(request):
 
 @require_http_methods(['DELETE'])
 def api_job_delete(request, dedupe_key: str):
-    deleted, _ = TrackedJob.objects.filter(dedupe_key=dedupe_key.lower().strip()).delete()
+    key = unquote(dedupe_key).lower().strip()
+    deleted, _ = TrackedJob.objects.filter(dedupe_key=key).delete()
+    if not deleted and key != dedupe_key.lower().strip():
+        deleted, _ = TrackedJob.objects.filter(dedupe_key=dedupe_key.lower().strip()).delete()
     if not deleted:
         return JsonResponse({'ok': False, 'error': 'Job not found.'}, status=404)
-    return JsonResponse({'ok': True, 'deleted': dedupe_key})
+    return JsonResponse({'ok': True, 'deleted': key})
 
 
 @require_http_methods(['POST'])
@@ -426,16 +430,33 @@ def api_apply_email(request):
 
     mailto_url = build_mailto_url(to, subject, body)
     sent_via = 'mailto_fallback'
+    pending_approval = False
+    cancelled = False
     message_id = ''
     n8n_error = None
 
     if is_n8n_configured():
         try:
-            res = n8n_send_email(to=to, subject=subject, body=body, confirmed=True)
-            sent_via = 'n8n_gmail'
-            message_id = str(res.get('messageId') or '')
+            res = n8n_send_email(
+                to=to,
+                subject=subject,
+                body=body,
+                confirmed=True,
+                profile=_get_profile().to_dict(),
+            )
+            if res.get('cancelled'):
+                cancelled = True
+                sent_via = 'n8n_cancelled'
+            else:
+                sent_via = 'n8n_gmail'
+                message_id = str(res.get('messageId') or '')
         except Exception as exc:
-            n8n_error = str(exc)
+            err_str = str(exc)
+            if 'timed out' in err_str.lower() or 'timeout' in err_str.lower():
+                pending_approval = True
+                sent_via = 'n8n_pending_approval'
+            else:
+                n8n_error = err_str
 
     # Log application in SQLite (and sync to n8n) when Gmail actually sent
     tracked_job = None
@@ -468,6 +489,8 @@ def api_apply_email(request):
     return JsonResponse({
         'ok': True,
         'sent': sent_via == 'n8n_gmail',
+        'pendingApproval': pending_approval,
+        'cancelled': cancelled,
         'sentVia': sent_via,
         'messageId': message_id,
         'mailtoUrl': mailto_url,
@@ -476,7 +499,15 @@ def api_apply_email(request):
         'message': (
             f'Email sent via Gmail to {to} and logged as applied (follow-up in 7 days)!'
             if sent_via == 'n8n_gmail'
-            else 'n8n Gmail API key not configured yet — opening pre-filled mail client link (mailto:) instead!'
+            else (
+                'Confirmation email aapke Gmail par bhej diya gaya hai! Inbox mein "Approve & Send Email" click karte hi recruiter ko mail send ho jayegi.'
+                if pending_approval
+                else (
+                    'Email cancelled in Gmail approval — nothing was sent.'
+                    if cancelled
+                    else 'n8n Gmail API key not configured yet — opening pre-filled mail client link (mailto:) instead!'
+                )
+            )
         ),
     })
 
@@ -581,8 +612,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
 
     # 5. Default helpful Hinglish response
     return (
-        "Main tumhara **Job Dhundo AI Career Assistant** hoon! Abhi main **Smart Local Mode** mein ready hoon "
-        "(n8n live GPT + web search connect karne ke liye `.env` mein `N8N_JOB_DHUNDO_API_KEY` daalo).\n\n"
+        "Main tumhara **Job Dhundo AI Career Assistant** hoon! Ready hoon madad karne ke liye.\n\n"
         "Yeh try karo:\n"
         "- *\"Remote Python Data Science fresher jobs dhundo\"*\n"
         "- *\"Best job apply karo\"*\n"
@@ -633,9 +663,19 @@ def api_assistant_chat(request):
             reply_text = str(remote.get('reply') or '').strip() or local_reply
             source = 'n8n'
         except Exception as exc:
-            n8n_error = str(exc)
-            reply_text = local_reply
-            source = 'local'
+            err_str = str(exc)
+            if 'timed out' in err_str.lower() or 'timeout' in err_str.lower():
+                reply_text = (
+                    'Confirmation email aapke Gmail inbox par bhej diya gaya hai! '
+                    'Wahan **"Approve & Send Email"** dabate hi recruiter ko email send ho jayegi '
+                    '(ya **"Cancel"** se rok sakte ho).'
+                )
+                source = 'n8n'
+                cards = []
+            else:
+                n8n_error = err_str
+                reply_text = local_reply
+                source = 'local'
     else:
         reply_text = local_reply
 

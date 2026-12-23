@@ -61,7 +61,7 @@ def n8n_upsert_job(job_dict: dict) -> dict:
     return dict(data.get('job') or {})
 
 
-def n8n_send_email(*, to: str, subject: str, body: str, confirmed: bool) -> dict:
+def n8n_send_email(*, to: str, subject: str, body: str, confirmed: bool, profile: dict | None = None) -> dict:
     return _call_n8n(
         {
             'action': 'send_email',
@@ -69,8 +69,9 @@ def n8n_send_email(*, to: str, subject: str, body: str, confirmed: bool) -> dict
             'subject': subject,
             'body': body,
             'confirmed': bool(confirmed),
+            'profile': profile or {},
         },
-        timeout=30,
+        timeout=35,
     )
 
 
