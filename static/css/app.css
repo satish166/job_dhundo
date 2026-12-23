@@ -258,64 +258,88 @@ html.dark .jd-chat-md a {
   }
 }
 
-/* Live Talking Voice Assistant Orb & Draggable Corner Widget */
+/* Live Talking Voice Assistant — Icon-Only Headset Orb with Concentric Rings */
+.jd-fab-headset {
+  background: linear-gradient(135deg, #9ed263, #72b943);
+}
+
 .jd-voice-dragging {
   transition: none !important;
-  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.45), 0 0 0 2px rgba(99, 102, 241, 0.45) !important;
+  transform: scale(1.04);
 }
 
 .jd-voice-orb {
   position: relative;
 }
 
+.jd-voice-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 1px rgba(114, 185, 67, 0.28);
+  opacity: 0;
+}
+
+.jd-state-idle .jd-voice-ring-1 {
+  width: 78px;
+  height: 78px;
+  margin: auto;
+  opacity: 0.35;
+}
+
+.jd-state-listening .jd-voice-ring-1,
+.jd-state-speaking .jd-voice-ring-1,
+.jd-state-thinking .jd-voice-ring-1 {
+  width: 78px;
+  height: 78px;
+  margin: auto;
+  opacity: 0.85;
+  animation: jdRingPulse 1.9s ease-out infinite;
+}
+
+.jd-state-listening .jd-voice-ring-2,
+.jd-state-speaking .jd-voice-ring-2,
+.jd-state-thinking .jd-voice-ring-2 {
+  width: 92px;
+  height: 92px;
+  margin: auto;
+  border-width: 1.5px;
+  opacity: 0.55;
+  animation: jdRingPulse 1.9s ease-out 0.65s infinite;
+}
+
 .jd-orb-idle {
-  background: linear-gradient(135deg, #475569, #334155);
+  background: linear-gradient(135deg, #64748b, #475569);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.35);
 }
 
 .jd-orb-listening {
-  background: linear-gradient(135deg, #10b981, #0d9488);
-  animation: jdOrbListen 1.4s ease-in-out infinite;
+  background: linear-gradient(135deg, #9ed263, #72b943);
+  box-shadow: 0 10px 28px rgba(114, 185, 67, 0.45);
 }
 
 .jd-orb-thinking {
   background: linear-gradient(135deg, #4f46e5, #9333ea);
-  animation: jdOrbThink 1.1s ease-in-out infinite;
+  box-shadow: 0 10px 28px rgba(99, 102, 241, 0.45);
 }
 
 .jd-orb-speaking {
   background: linear-gradient(135deg, #0ea5e9, #4f46e5);
-  animation: jdOrbSpeak 0.9s ease-in-out infinite;
+  box-shadow: 0 10px 28px rgba(14, 165, 233, 0.45);
 }
 
-@keyframes jdOrbListen {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55), 0 0 32px rgba(16, 185, 129, 0.35);
-    transform: scale(1);
+@keyframes jdRingPulse {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.9;
   }
-  50% {
-    box-shadow: 0 0 0 22px rgba(16, 185, 129, 0), 0 0 42px rgba(16, 185, 129, 0.55);
-    transform: scale(1.06);
+  70% {
+    transform: scale(1.18);
+    opacity: 0.2;
   }
-}
-
-@keyframes jdOrbThink {
-  0%, 100% {
-    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.35), 0 0 30px rgba(147, 51, 234, 0.35);
-    transform: scale(0.97);
-  }
-  50% {
-    box-shadow: 0 0 0 14px rgba(99, 102, 241, 0.12), 0 0 45px rgba(147, 51, 234, 0.55);
-    transform: scale(1.05);
-  }
-}
-
-@keyframes jdOrbSpeak {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.55), 0 0 32px rgba(79, 70, 229, 0.4);
-    transform: scale(1);
-  }
-  50% {
-    box-shadow: 0 0 0 18px rgba(14, 165, 233, 0), 0 0 48px rgba(79, 70, 229, 0.6);
-    transform: scale(1.09);
+  100% {
+    transform: scale(1.26);
+    opacity: 0;
   }
 }

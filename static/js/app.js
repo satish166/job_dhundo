@@ -1195,9 +1195,9 @@
   // --- Live Talking Voice Assistant (Hands-Free 2-Way Voice + Command Execution) ---
   const voice = {
     active: false,
-    minimized: false,
     muted: false,
     busy: false,
+    wasDragged: false,
     mode: 'idle', // idle | listening | thinking | speaking
     lang: 'hi-IN',
     rec: null,
@@ -1206,14 +1206,14 @@
   };
 
   function getVoiceActiveEl() {
-    return document.getElementById(voice.minimized ? 'voice-mini-pill' : 'voice-live-modal');
+    return document.getElementById('voice-floating-orb');
   }
 
   function applyVoicePos(el, pos) {
     if (!el || !pos || !Number.isFinite(pos.left) || !Number.isFinite(pos.top)) return;
     const rect = el.getBoundingClientRect();
-    const w = rect.width || (voice.minimized ? 190 : 320);
-    const h = rect.height || (voice.minimized ? 52 : 340);
+    const w = rect.width || 96;
+    const h = rect.height || 96;
     const pad = 8;
     const left = Math.max(pad, Math.min(window.innerWidth - w - pad, Math.round(pos.left)));
     const top = Math.max(pad, Math.min(window.innerHeight - h - pad, Math.round(pos.top)));
@@ -1240,28 +1240,8 @@
     } catch (_) {}
   }
 
-  function toggleVoiceMinimize(min) {
-    const card = document.getElementById('voice-live-modal');
-    const pill = document.getElementById('voice-mini-pill');
-    if (!card || !pill) return;
-    const prevEl = voice.minimized ? pill : card;
-    const prevRect = prevEl.getBoundingClientRect();
-    voice.minimized = Boolean(min);
-    card.classList.toggle('hidden', voice.minimized || !voice.active);
-    pill.classList.toggle('hidden', !voice.minimized || !voice.active);
-    const nextEl = voice.minimized ? pill : card;
-    if (voice.active) {
-      if (prevRect.width > 0 && prevEl.style.left) {
-        applyVoicePos(nextEl, { left: prevRect.left, top: prevRect.top });
-      } else {
-        restoreVoicePos(nextEl);
-      }
-    }
-    refreshIcons();
-  }
-
-  function bindVoiceDrag(container, handle) {
-    if (!container || !handle) return;
+  function bindVoiceDrag(container) {
+    if (!container) return;
     let dragging = false;
     let startX = 0;
     let startY = 0;
@@ -1269,26 +1249,28 @@
     let originTop = 0;
     let moved = false;
 
-    handle.addEventListener('pointerdown', (e) => {
+    container.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (e.target.closest('button, a, input, select')) return;
+      if (e.target.closest('#btn-voice-close')) return;
       const rect = container.getBoundingClientRect();
       dragging = true;
       moved = false;
+      voice.wasDragged = false;
       startX = e.clientX;
       startY = e.clientY;
       originLeft = rect.left;
       originTop = rect.top;
       container.classList.add('jd-voice-dragging');
-      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+      try { container.setPointerCapture(e.pointerId); } catch (_) {}
     });
 
-    handle.addEventListener('pointermove', (e) => {
+    container.addEventListener('pointermove', (e) => {
       if (!dragging) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
-      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
       moved = true;
+      voice.wasDragged = true;
       applyVoicePos(container, { left: originLeft + dx, top: originTop + dy });
     });
 
@@ -1296,11 +1278,14 @@
       if (!dragging) return;
       dragging = false;
       container.classList.remove('jd-voice-dragging');
-      try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
-      if (moved) saveVoicePos(container);
+      try { container.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (moved) {
+        saveVoicePos(container);
+        setTimeout(() => { voice.wasDragged = false; }, 120);
+      }
     };
-    handle.addEventListener('pointerup', endDrag);
-    handle.addEventListener('pointercancel', endDrag);
+    container.addEventListener('pointerup', endDrag);
+    container.addEventListener('pointercancel', endDrag);
   }
 
   function getSpeechRecCtor() {
@@ -1376,28 +1361,24 @@
 
   function setVoiceUi(mode, label, hint) {
     voice.mode = mode;
+    const wrap = getVoiceActiveEl();
     const orb = document.getElementById('voice-orb');
     const icon = document.getElementById('voice-orb-icon');
-    const labelEl = document.getElementById('voice-state-label');
-    const hintEl = document.getElementById('voice-state-hint');
-    const miniOrb = document.getElementById('voice-mini-orb');
-    const miniIcon = document.getElementById('voice-mini-icon');
-    const miniLabel = document.getElementById('voice-mini-label');
-    const iconName = mode === 'listening' ? 'mic' : mode === 'thinking' ? 'loader-2' : mode === 'speaking' ? 'volume-2' : 'mic-off';
-    const textLabel = label || (mode === 'listening' ? 'Sun raha hoon...' : mode === 'thinking' ? 'Kaam kar raha hoon...' : mode === 'speaking' ? 'Bol raha hoon...' : 'Paused');
-    if (orb) orb.className = `jd-voice-orb jd-orb-${mode} w-20 h-20 rounded-full flex items-center justify-center text-white shadow-xl transition active:scale-95 focus:outline-none shrink-0`;
+    const iconName = mode === 'listening' ? 'headset' : mode === 'thinking' ? 'loader-2' : mode === 'speaking' ? 'volume-2' : 'mic-off';
+    const tip = [label || mode, hint].filter(Boolean).join(' — ');
+    if (wrap) {
+      wrap.classList.remove('jd-state-idle', 'jd-state-listening', 'jd-state-thinking', 'jd-state-speaking');
+      wrap.classList.add(`jd-state-${mode}`);
+    }
+    if (orb) {
+      orb.className = `jd-voice-orb jd-orb-${mode} w-16 h-16 rounded-full flex items-center justify-center text-white shadow-2xl transition-transform active:scale-95 focus:outline-none relative z-10 cursor-grab active:cursor-grabbing`;
+      orb.title = tip || 'Live Voice Assistant (Tap: Pause/Resume, Drag: Move)';
+      orb.setAttribute('aria-label', tip || 'Live Voice Assistant');
+    }
     if (icon) {
       icon.setAttribute('data-lucide', iconName);
       icon.classList.toggle('animate-spin', mode === 'thinking');
     }
-    if (miniOrb) miniOrb.className = `jd-voice-orb jd-orb-${mode} w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 focus:outline-none`;
-    if (miniIcon) {
-      miniIcon.setAttribute('data-lucide', iconName);
-      miniIcon.classList.toggle('animate-spin', mode === 'thinking');
-    }
-    if (miniLabel) miniLabel.textContent = textLabel;
-    if (labelEl) labelEl.textContent = textLabel;
-    if (hintEl) hintEl.textContent = hint || (mode === 'speaking' ? 'Rokne ke liye orb tap karo' : mode === 'listening' ? 'Hindi ya English mein command bolo' : 'Tap orb to resume');
     refreshIcons();
   }
 
@@ -1672,16 +1653,11 @@
 
   function startLiveVoice() {
     voice.active = true;
-    voice.minimized = false;
     voice.muted = false;
     voice.busy = false;
-    const muteBtn = document.getElementById('btn-voice-mute');
-    if (muteBtn) muteBtn.innerHTML = '<i data-lucide="mic-off" class="w-3.5 h-3.5"></i><span>Pause Mic</span>';
-    const card = document.getElementById('voice-live-modal');
-    const pill = document.getElementById('voice-mini-pill');
-    pill?.classList.add('hidden');
-    card?.classList.remove('hidden');
-    if (card) restoreVoicePos(card);
+    const orbWrap = getVoiceActiveEl();
+    orbWrap?.classList.remove('hidden');
+    if (orbWrap) restoreVoicePos(orbWrap);
     updateFabVisibility(false);
     refreshIcons();
     startVoiceListening();
@@ -1689,12 +1665,10 @@
 
   function stopLiveVoice() {
     voice.active = false;
-    voice.minimized = false;
     voice.busy = false;
     stopRecognition();
     stopSpeaking();
-    document.getElementById('voice-live-modal')?.classList.add('hidden');
-    document.getElementById('voice-mini-pill')?.classList.add('hidden');
+    getVoiceActiveEl()?.classList.add('hidden');
     setVoiceUi('idle', 'Ready', '');
     updateFabVisibility(!document.getElementById('assistant-drawer').classList.contains('translate-x-full'));
   }
@@ -1725,9 +1699,8 @@
     bindSingleShot('btn-voice-mic', 'assistant-input');
     bindSingleShot('btn-drawer-mic', 'drawer-input');
 
-    // Draggable Corner Widget & Minimized Orb Pill
-    bindVoiceDrag(document.getElementById('voice-live-modal'), document.getElementById('voice-drag-handle'));
-    bindVoiceDrag(document.getElementById('voice-mini-pill'), document.getElementById('voice-mini-pill'));
+    // Draggable icon-only headset orb
+    bindVoiceDrag(getVoiceActiveEl());
     window.addEventListener('resize', () => {
       if (!voice.active) return;
       const activeEl = getVoiceActiveEl();
@@ -1741,33 +1714,12 @@
     ['btn-fab-voice', 'btn-live-talk-tab', 'btn-live-talk-drawer'].forEach((id) => {
       document.getElementById(id)?.addEventListener('click', () => startLiveVoice());
     });
-    document.getElementById('btn-voice-stop')?.addEventListener('click', stopLiveVoice);
-    document.getElementById('btn-voice-close')?.addEventListener('click', stopLiveVoice);
-    document.getElementById('btn-voice-mini-close')?.addEventListener('click', stopLiveVoice);
-    document.getElementById('btn-voice-min')?.addEventListener('click', () => toggleVoiceMinimize(true));
-    document.getElementById('btn-voice-expand')?.addEventListener('click', () => toggleVoiceMinimize(false));
-    document.getElementById('voice-mini-orb')?.addEventListener('click', () => toggleVoiceMinimize(false));
-    document.getElementById('btn-voice-lang')?.addEventListener('click', (e) => {
-      voice.lang = voice.lang === 'hi-IN' ? 'en-IN' : 'hi-IN';
-      e.currentTarget.textContent = voice.lang === 'hi-IN' ? 'HI / EN' : 'EN (IN)';
-      toast(`Voice language: ${voice.lang}`, 'info');
-      if (voice.active && voice.mode === 'listening') startVoiceListening();
-    });
-    document.getElementById('btn-voice-mute')?.addEventListener('click', (e) => {
-      voice.muted = !voice.muted;
-      if (voice.muted) {
-        stopRecognition();
-        stopSpeaking();
-        e.currentTarget.innerHTML = '<i data-lucide="mic" class="w-3.5 h-3.5"></i><span>Resume Mic</span>';
-        setVoiceUi('idle', 'Mic Paused', 'Tap Resume Mic or orb to talk');
-      } else {
-        e.currentTarget.innerHTML = '<i data-lucide="mic-off" class="w-3.5 h-3.5"></i><span>Pause Mic</span>';
-        voice.busy = false;
-        startVoiceListening();
-      }
-      refreshIcons();
+    document.getElementById('btn-voice-close')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      stopLiveVoice();
     });
     document.getElementById('voice-orb')?.addEventListener('click', () => {
+      if (voice.wasDragged) return;
       if (voice.mode === 'speaking') {
         stopSpeaking();
         voice.busy = false;
@@ -1776,17 +1728,11 @@
       } else if (voice.mode === 'listening') {
         stopRecognition();
         voice.muted = true;
-        setVoiceUi('idle', 'Mic Paused', 'Tap orb to speak again');
+        setVoiceUi('idle', 'Mic Paused', 'Tap headset icon to resume');
       } else if (!voice.busy) {
         voice.muted = false;
         startVoiceListening();
       }
-    });
-    document.querySelectorAll('.voice-cmd-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        if (!voice.active) startLiveVoice();
-        handleVoiceCommand(chip.dataset.voiceCmd || chip.textContent);
-      });
     });
   }
 
