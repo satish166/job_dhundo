@@ -595,11 +595,12 @@ def _fetch_jsearch(query: str, location: str, fresher: bool, allowed: list[str],
 
 def _fetch_serpapi_google_jobs(query: str, location: str, fresher: bool, allowed: list[str], profile: dict) -> list[dict]:
     role_q = f'{query} fresher' if fresher and 'fresher' not in query.lower() else query
+    q_core = role_q if 'job' in role_q.lower() else f'{role_q} jobs'
     resp = requests.get(
         'https://serpapi.com/search.json',
         params={
             'engine': 'google_jobs',
-            'q': f'{role_q} in {location or "India"}'.strip(),
+            'q': f'{q_core} in {location or "India"}'.strip(),
             'gl': 'in',
             'hl': 'en',
             'api_key': settings.SERPAPI_API_KEY,

@@ -521,6 +521,17 @@
   function parsePostedMs(raw) {
     const s = String(raw || '').trim();
     if (!s) return 0;
+    const rel = s.toLowerCase().match(/^(\d+)\+?\s*(min(?:ute)?|hour|hr|day|week|wk|month|mo)s?\s*ago$/);
+    if (rel) {
+      const n = Number(rel[1]);
+      const unit = rel[2];
+      const mult = unit.startsWith('min') ? 60e3
+        : (unit.startsWith('hour') || unit === 'hr') ? 3600e3
+        : unit.startsWith('day') ? 86400e3
+        : (unit.startsWith('week') || unit === 'wk') ? 7 * 86400e3
+        : 30 * 86400e3;
+      return Date.now() - n * mult;
+    }
     const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s);
     const normalized = /^\d{4}-\d{2}-\d{2}T/.test(s) && !hasTz ? `${s}Z` : s;
     const ms = Date.parse(normalized);
@@ -528,9 +539,12 @@
   }
 
   function formatPostedIst(raw, label = 'Posted') {
-    const ms = parsePostedMs(raw);
+    const s = String(raw || '').trim();
+    if (/^\d+\+?\s*(min(?:ute)?|hour|hr|day|week|wk|month|mo)s?\s*ago$/i.test(s)) {
+      return `${label} ${s}`;
+    }
+    const ms = parsePostedMs(s);
     if (!ms) {
-      const s = String(raw || '').trim();
       return s ? `${label} ${s}` : 'Upload time not provided';
     }
     const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
