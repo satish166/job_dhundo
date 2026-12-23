@@ -20,6 +20,12 @@
     lastRenderedJobs: [],
     lastQuery: '',
     liveKeysConfigured: false,
+    cached: false,
+    cachedAgeMinutes: 0,
+    trackerView: 'list',
+    auth: { authenticated: false, username: '' },
+    currentMatchJob: null,
+    currentMatchSubject: '',
     selectedPlatforms: loadSavedPlatformSelection(),
     launchers: [],
     sources: [],
@@ -279,7 +285,7 @@
   }
 
   async function saveProfile(e) {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
     const payload = {
       fullName: document.getElementById('prof-name').value,
       email: document.getElementById('prof-email').value,
@@ -301,8 +307,8 @@
   }
 
   // --- Discover ---
-  async function searchJobs(e) {
-    if (e) e.preventDefault();
+  async function searchJobs(e, forceRefresh = false) {
+    if (e && e.preventDefault) e.preventDefault();
     const q = (document.getElementById('search-query')?.value || '').trim();
     const location = (document.getElementById('search-location')?.value || '').trim() || 'India';
     const fresher = document.getElementById('search-fresher')?.checked ? '1' : '0';
@@ -323,17 +329,20 @@
 
     try {
       const pList = (state.selectedPlatforms.length ? state.selectedPlatforms : CORE_PLATFORMS).join(',');
-      const data = await api(`/api/jobs/search/?q=${encodeURIComponent(q)}&location=${encodeURIComponent(location)}&fresher=${fresher}&platforms=${encodeURIComponent(pList)}`);
+      const refreshParam = forceRefresh ? '&refresh=1' : '';
+      const data = await api(`/api/jobs/search/?q=${encodeURIComponent(q)}&location=${encodeURIComponent(location)}&fresher=${fresher}&platforms=${encodeURIComponent(pList)}${refreshParam}`);
       state.discovered = data.jobs || [];
       state.launchers = data.launchers || [];
       state.sources = data.sources || [];
       state.liveKeysConfigured = Boolean(data.liveKeysConfigured);
+      state.cached = Boolean(data.cached);
+      state.cachedAgeMinutes = Number(data.cachedAgeMinutes || 0);
       renderLaunchers();
       renderSourceFilters();
       renderDiscovered();
       const shownCount = state.lastRenderedJobs.length;
       if (state.liveKeysConfigured) {
-        toast(`Showing ${shownCount} jobs from selected platforms!`, 'success');
+        toast(`Showing ${shownCount} jobs${state.cached ? ` (cached ${state.cachedAgeMinutes}m ago — quota saved!)` : ''}!`, 'success');
       } else {
         toast(`${shownCount} saved matching jobs dikh rahi hain (live auto-fetch ke liye SerpApi / JSearch key lagao).`, 'info');
       }
@@ -590,18 +599,25 @@
     const banner = document.getElementById('platform-filter-banner');
     if (banner) {
       const selLabels = selected.map((k) => niceName[k]).join(', ');
+      const cacheBadge = state.liveKeysConfigured
+        ? (state.cached
+          ? `<span class="ml-2 jd-pill bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">Cached ${state.cachedAgeMinutes}m ago · Quota Saved</span>`
+          : `<span class="ml-2 jd-pill bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300">Live Fetch</span>`)
+        : '';
       banner.className = 'jd-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-indigo-400/50 bg-indigo-50/60 dark:bg-indigo-950/35';
       banner.innerHTML = `
-        <div class="text-xs font-semibold min-w-0">
+        <div class="text-xs font-semibold min-w-0 flex flex-wrap items-center gap-1">
           ${selected.length
-            ? `Showing <strong>${list.length}</strong> job(s) from <strong>${esc(selLabels)}</strong>${state.lastQuery ? ` for “${esc(state.lastQuery)}”` : ''}`
+            ? `<span>Showing <strong>${list.length}</strong> job(s) from <strong>${esc(selLabels)}</strong>${state.lastQuery ? ` for “${esc(state.lastQuery)}”` : ''}</span>${cacheBadge}`
             : 'Koi platform selected nahi hai — upar se LinkedIn, Indeed, Naukri ya Glassdoor select karo.'}
         </div>
         <div class="flex items-center gap-2 shrink-0">
+          ${state.liveKeysConfigured ? `<button type="button" id="btn-refresh-live-cache" title="Bypass 6h cache and fetch fresh" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border jd-surface hover:border-emerald-500 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)"><i data-lucide="refresh-cw" class="w-3 h-3"></i>Refresh Live</button>` : ''}
           ${state.lastQuery ? `<button type="button" id="btn-clear-search-q" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Clear search</button>` : ''}
           ${selected.length < CORE_PLATFORMS.length ? `<button type="button" id="btn-banner-all4" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition">Show All 4</button>` : ''}
         </div>
       `;
+      document.getElementById('btn-refresh-live-cache')?.addEventListener('click', () => searchJobs(null, true));
       document.getElementById('btn-banner-all4')?.addEventListener('click', () => setSelectedPlatforms([...CORE_PLATFORMS]));
       document.getElementById('btn-clear-search-q')?.addEventListener('click', () => {
         const inp = document.getElementById('search-query');
@@ -699,18 +715,24 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5 pt-3 border-t" style="border-color: var(--jd-border)">
-            <a href="${esc(safeUrl(j.apply_url))}" target="_blank" rel="noopener noreferrer" class="jd-btn-primary text-xs px-3 py-1.5 rounded-lg inline-flex items-center gap-1">
+            <a href="${esc(safeUrl(j.apply_url))}" target="_blank" rel="noopener noreferrer" class="jd-btn-primary text-xs px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1">
               <i data-lucide="external-link" class="w-3 h-3"></i> Apply
             </a>
-            <button data-action="mail" data-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-indigo-400 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
+            <button data-action="mail" data-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2 py-1.5 rounded-lg border hover:border-indigo-400 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
               <i data-lucide="mail" class="w-3 h-3"></i> Mail
             </button>
+            <button data-action="match" data-key="${esc(j.dedupe_key)}" title="ATS Resume Match & Cover Letter" class="text-xs font-semibold px-2 py-1.5 rounded-lg border hover:border-indigo-400 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
+              <i data-lucide="sparkles" class="w-3 h-3 text-indigo-500"></i> Match
+            </button>
+            <button data-action="mock" data-key="${esc(j.dedupe_key)}" title="Practice Job-Specific Voice Mock Interview" class="text-xs font-semibold px-2 py-1.5 rounded-lg border hover:border-emerald-500 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
+              <i data-lucide="headset" class="w-3 h-3 text-emerald-600"></i> Mock
+            </button>
             ${waUrl && !hasScam ? `
-              <a href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" data-action="wa-click" data-key="${esc(j.dedupe_key)}" class="jd-btn-wa text-xs px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1">
+              <a href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" data-action="wa-click" data-key="${esc(j.dedupe_key)}" class="jd-btn-wa text-xs px-2 py-1.5 rounded-lg inline-flex items-center gap-1">
                 <i data-lucide="message-circle" class="w-3 h-3"></i> WA
               </a>
             ` : ''}
-            <button data-action="save" data-key="${esc(j.dedupe_key)}" class="ml-auto text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-emerald-500 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
+            <button data-action="save" data-key="${esc(j.dedupe_key)}" class="ml-auto text-xs font-semibold px-2 py-1.5 rounded-lg border hover:border-emerald-500 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
               <i data-lucide="${saved ? 'check' : 'bookmark'}" class="w-3 h-3 ${saved ? 'text-emerald-500' : ''}"></i>
               ${saved ? 'Saved' : 'Save'}
             </button>
@@ -723,6 +745,18 @@
       btn.addEventListener('click', () => {
         const job = state.lastRenderedJobs.find((x) => x.dedupe_key === btn.dataset.key);
         if (job) openApplyModal(job);
+      });
+    });
+    grid.querySelectorAll('[data-action="match"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const job = state.lastRenderedJobs.find((x) => x.dedupe_key === btn.dataset.key);
+        if (job) openMatchModal(job, false);
+      });
+    });
+    grid.querySelectorAll('[data-action="mock"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const job = state.lastRenderedJobs.find((x) => x.dedupe_key === btn.dataset.key);
+        if (job) startMockInterview(job);
       });
     });
     grid.querySelectorAll('[data-action="save"]').forEach((btn) => {
@@ -751,6 +785,7 @@
       document.getElementById('nav-tracker-count').textContent = state.counts.total || 0;
       document.getElementById('nav-wa-count').textContent = state.counts.withPhone || 0;
       renderTracker();
+      loadFollowupsBanner();
       renderLaunchers();
       renderDiscovered();
       if (syncRemote) {
@@ -806,6 +841,7 @@
 
     const q = document.getElementById('tracker-search').value.toLowerCase().trim();
     const filt = document.getElementById('tracker-status-filter').value;
+    renderTrackerAnalytics(c);
     let rows = [...state.tracked];
     if (q) {
       rows = rows.filter((j) =>
@@ -816,7 +852,22 @@
     else if (filt === 'followup_due') rows = rows.filter((j) => j.followup_due && j.followup_due <= state.today && !['rejected', 'offer'].includes(j.status));
     else if (filt !== 'all') rows = rows.filter((j) => j.status === filt);
 
+    const listBtn = document.getElementById('btn-view-list');
+    const kanbanBtn = document.getElementById('btn-view-kanban');
     const container = document.getElementById('tracker-list');
+    const kanbanEl = document.getElementById('tracker-kanban');
+    const isKanban = state.trackerView === 'kanban';
+    if (listBtn && kanbanBtn) {
+      listBtn.className = `px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${!isKanban ? 'bg-indigo-600 text-white' : 'jd-muted hover:text-indigo-500'}`;
+      kanbanBtn.className = `px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${isKanban ? 'bg-indigo-600 text-white' : 'jd-muted hover:text-indigo-500'}`;
+    }
+    container.classList.toggle('hidden', isKanban);
+    if (kanbanEl) kanbanEl.classList.toggle('hidden', !isKanban);
+    if (isKanban && kanbanEl) {
+      renderKanban(rows, kanbanEl);
+      refreshIcons();
+      return;
+    }
     if (!rows.length) {
       container.innerHTML = `<div class="jd-card p-10 text-center text-sm jd-muted">No jobs match your filter yet. Add one via "Paste JD / Add Job" or save from Discover!</div>`;
       return;
@@ -851,6 +902,8 @@
             </select>
             ${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" class="jd-btn-wa text-xs px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1"><i data-lucide="message-circle" class="w-3.5 h-3.5"></i> WA</a>` : ''}
             ${cleanWaDigits(j.apply_phone) ? `<a href="tel:+${cleanWaDigits(j.apply_phone)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-emerald-500 inline-flex items-center gap-1" style="border-color: var(--jd-border)"><i data-lucide="phone" class="w-3 h-3"></i> Call</a>` : ''}
+            <button data-match-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-indigo-400 inline-flex items-center gap-1" style="border-color: var(--jd-border)"><i data-lucide="sparkles" class="w-3 h-3 text-indigo-500"></i> Match</button>
+            <button data-mock-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-emerald-500 inline-flex items-center gap-1" style="border-color: var(--jd-border)"><i data-lucide="headset" class="w-3 h-3 text-emerald-600"></i> Mock</button>
             <button data-edit-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-indigo-400" style="border-color: var(--jd-border)">Edit / #</button>
             <button data-mail-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-indigo-400" style="border-color: var(--jd-border)">Mail</button>
             ${safeUrl(j.apply_url) ? `<a href="${esc(safeUrl(j.apply_url))}" target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg border jd-muted hover:text-indigo-500" style="border-color: var(--jd-border)"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}
@@ -864,6 +917,18 @@
       sel.addEventListener('change', async () => {
         const job = state.tracked.find((x) => x.dedupe_key === sel.dataset.statusKey);
         if (job) await saveJob(job, sel.value);
+      });
+    });
+    container.querySelectorAll('[data-match-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const job = state.tracked.find((x) => x.dedupe_key === btn.dataset.matchKey);
+        if (job) openMatchModal(job, false);
+      });
+    });
+    container.querySelectorAll('[data-mock-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const job = state.tracked.find((x) => x.dedupe_key === btn.dataset.mockKey);
+        if (job) startMockInterview(job);
       });
     });
     container.querySelectorAll('[data-edit-key]').forEach((btn) => {
@@ -1235,6 +1300,9 @@
     busy: false,
     wasDragged: false,
     lastUserText: '',
+    pendingAction: null, // { type: 'delete_job' | 'clear_chat', job? }
+    interviewJob: null,
+    interviewTurn: 0,
     mode: 'idle', // idle | listening | thinking | speaking
     lang: 'hi-IN',
     rec: null,
@@ -1528,10 +1596,97 @@
 
   function extractVoiceSearchQuery(lower) {
     const cleaned = lower
-      .replace(/\b(search|find|dhundo|dhund|dhundh|dikhao|batao|jobs?|openings?|vacancy|vacancies|fetch|karo|ke|liye|mere|mujhe|please|pls|chahiye|koi|acchi|nayi|latest|new|live|on|for|in|me|mein|par|pe)\b/g, ' ')
+      .replace(/\b(search|find|dhundo|dhund|dhundh|dikhao|batao|jobs?|openings?|vacancy|vacancies|fetch|karo|ke|liye|mere|mujhe|please|pls|chahiye|koi|acchi|nayi|latest|new|live|on|for|in|me|mein|par|pe|wale|wali|ka|ki)\b/g, ' ')
+      .replace(/\b(linkedin|indeed|naukri|glassdoor|fresher|intern|remote)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    return cleaned || (document.getElementById('search-query')?.value || 'python data science');
+    return cleaned || (document.getElementById('search-query')?.value || '');
+  }
+
+  function normVoiceKey(str) {
+    return String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  function findVoiceJobMatch(rawText, pool) {
+    const list = Array.isArray(pool) ? pool : [];
+    if (!list.length) return null;
+    const lower = String(rawText || '').toLowerCase();
+    // Ordinal shortcuts: pehli/first, doosri/second, teesri/third, top/best
+    if (/\b(pehli|first|1st|top|best)\b/.test(lower)) return list[0];
+    if (/\b(doosri|dusri|second|2nd)\b/.test(lower)) return list[1] || list[0];
+    if (/\b(teesri|tisri|third|3rd)\b/.test(lower)) return list[2] || list[0];
+    if (/\b(chauthi|fourth|4th)\b/.test(lower)) return list[3] || list[0];
+
+    const stop = new Set([
+      'job', 'jobs', 'ki', 'ka', 'ke', 'ko', 'me', 'mein', 'se', 'par', 'pe', 'the', 'this', 'that', 'ye', 'yeh', 'wali', 'wala',
+      'delete', 'hata', 'hatao', 'remove', 'edit', 'modify', 'update', 'change', 'status', 'mark', 'save', 'saved', 'applied',
+      'apply', 'interview', 'offer', 'rejected', 'reject', 'karo', 'krdo', 'kardo', 'do', 'dalo', 'daalo', 'rakho', 'set',
+      'phone', 'number', 'num', 'whatsapp', 'mail', 'email', 'note', 'notes', 'reason', 'open', 'kholo', 'draft', 'mera', 'meri',
+      'please', 'pls', 'abhi', 'from', 'tracker', 'list', 'for', 'to', 'as', 'in',
+    ]);
+    const tokens = lower.split(/[^a-z0-9]+/).filter((t) => t.length >= 2 && !stop.has(t));
+    const compactRaw = normVoiceKey(lower);
+    let best = null;
+    let bestScore = 0;
+
+    for (const job of list) {
+      const compNorm = normVoiceKey(job.company);
+      const titleNorm = normVoiceKey(job.title);
+      const hay = `${job.company || ''} ${job.title || ''} ${job.job_location || ''} ${job.source || ''}`.toLowerCase();
+      let score = 0;
+      if (compNorm.length >= 3 && compactRaw.includes(compNorm)) score += 6;
+      if (titleNorm.length >= 5 && compactRaw.includes(titleNorm)) score += 5;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) score += 2;
+        else if (tok.length >= 3 && (compNorm.includes(tok) || titleNorm.includes(tok))) score += 1.5;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = job;
+      }
+    }
+    return bestScore >= 2 ? best : null;
+  }
+
+  function extractSpokenPhone(text) {
+    const digits = String(text || '').replace(/\D/g, '');
+    if (digits.length === 10 && /^[6-9]/.test(digits)) return `+91${digits}`;
+    if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
+    if (digits.length >= 10 && digits.length <= 15) return `+${digits}`;
+    return '';
+  }
+
+  function extractSpokenEmail(text) {
+    const normalized = String(text || '')
+      .replace(/\s+at\s+/gi, '@')
+      .replace(/\s+dot\s+/gi, '.');
+    const m = normalized.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    return m ? m[0].toLowerCase() : '';
+  }
+
+  async function runPendingVoiceAction(action) {
+    if (!action) return;
+    if (action.type === 'delete_job' && action.job) {
+      try {
+        await api(`/api/jobs/log/${encodeURIComponent(action.job.dedupe_key)}/`, { method: 'DELETE' });
+        await loadTracker(false);
+        const extra = action.job.n8n_row_id ? ' Note: ye n8n sheet mein bhi hai, sync hone par wapas aa sakti hai jab tak n8n se na hatao.' : '';
+        speakAndContinue(`${action.job.company} ki ${action.job.title} job delete kar di hai.${extra}`);
+      } catch (err) {
+        speakAndContinue(`Delete nahi hua: ${err.message}`);
+      }
+      return;
+    }
+    if (action.type === 'clear_chat') {
+      try {
+        await api(`/api/assistant/chat/?sessionId=${encodeURIComponent(state.sessionId)}`, { method: 'DELETE' });
+        state.messages = [];
+        await loadChatHistory();
+        speakAndContinue('Chat history clear kar di hai.');
+      } catch (err) {
+        speakAndContinue(`Chat clear nahi hui: ${err.message}`);
+      }
+    }
   }
 
   async function handleVoiceCommand(rawText) {
@@ -1544,17 +1699,137 @@
     stopSpeaking();
     setVoiceUi('thinking', 'Command chala raha hoon...', text.slice(0, 60));
 
-    // 1. Stop / close voice mode
-    if (/^(stop|exit|bye|band karo|band kar|call kaato|chup|close voice|voice band|stop listening)\b|\b(band karo|call kaato|goodbye)\b/.test(lower)) {
-      const byeMsg = 'Theek hai, live voice mode band kar raha hoon. Jab zaroorat ho mic button daba dena!';
-      const aiCap = document.getElementById('voice-ai-caption');
-      if (aiCap) aiCap.textContent = byeMsg;
+    // 0. Handle pending destructive confirmation (delete / clear chat)
+    if (voice.pendingAction) {
+      if (/\b(haan|han|haa|yes|yeah|confirm|pakka|kar do|kardo|krdo|ok|okay|delete karo|delete)\b/.test(lower)) {
+        const act = voice.pendingAction;
+        voice.pendingAction = null;
+        await runPendingVoiceAction(act);
+        return;
+      }
+      if (/\b(nahi|nahin|no|cancel|mat|ruko|chodo|rehne do)\b/.test(lower)) {
+        voice.pendingAction = null;
+        speakAndContinue('Cancel kar diya, kuch delete nahi hua.');
+        return;
+      }
+      // Unrelated new command clears pending safety gate
+      voice.pendingAction = null;
+    }
+
+    // 1. Stop / close voice mode (also exits mock interview mode cleanly)
+    if (/^(stop|exit|bye|band karo|band kar|call kaato|chup|close voice|voice band|stop listening|interview band)\b|\b(band karo|call kaato|goodbye)\b/.test(lower)
+      && !/\b(modal|popup|chat|drawer|glassdoor|indeed|naukri|linkedin)\b/.test(lower)) {
+      const byeMsg = voice.interviewJob
+        ? 'Mock interview complete! All the best — chat mein saare Q&A save hain.'
+        : 'Theek hai, live voice mode band kar raha hoon. Jab zaroorat ho Live button daba dena!';
+      voice.interviewJob = null;
+      voice.interviewTurn = 0;
       setVoiceUi('speaking', 'Bye!', '');
       speakText(byeMsg, () => stopLiveVoice());
       return;
     }
 
-    // 2. Theme commands
+    // 1b. Active Job-Specific Mock Interview Mode
+    if (voice.interviewJob) {
+      try {
+        const res = await api('/api/assistant/voice/', {
+          method: 'POST',
+          body: JSON.stringify({
+            message: text,
+            sessionId: `mock-${voice.interviewJob.dedupe_key.slice(0, 28)}`,
+            mode: 'mock_interview',
+            lang: voice.lang,
+            job: voice.interviewJob,
+            turnIndex: voice.interviewTurn,
+          }),
+        });
+        voice.interviewTurn += 1;
+        speakAndContinue(res.reply || 'Good answer! Next: is role ke liye apni top strength batao.');
+      } catch (err) {
+        speakAndContinue(`Network issue: ${err.message}`);
+      }
+      return;
+    }
+
+    // 1c. Quick shortcuts for new Pro features (Kanban / List / Match / Mock / Follow-up)
+    if (/\b(kanban|board view|kanban board)\b/.test(lower)) {
+      switchTab('tracker');
+      state.trackerView = 'kanban';
+      renderTracker();
+      speakAndContinue('Kanban board khol diya hai. Cards ko drag karke status badal sakte ho.');
+      return;
+    }
+    if (/\b(list view|table view)\b/.test(lower)) {
+      switchTab('tracker');
+      state.trackerView = 'list';
+      renderTracker();
+      speakAndContinue('Tracker list view khol diya hai.');
+      return;
+    }
+    if (/\b(mock interview|practice interview|interview start|interview lo)\b/.test(lower)) {
+      const pool = state.activeTab === 'tracker' ? state.tracked : [...state.lastRenderedJobs, ...state.tracked];
+      const target = findVoiceJobMatch(lower, pool) || pool[0];
+      if (target) {
+        startMockInterview(target);
+        return;
+      }
+    }
+    if (/\b(match check|match jd|ats score|resume match|cover letter)\b/.test(lower)) {
+      const pool = state.activeTab === 'tracker' ? state.tracked : [...state.lastRenderedJobs, ...state.tracked];
+      const target = findVoiceJobMatch(lower, pool) || pool[0];
+      if (target) {
+        await openMatchModal(target, false);
+        speakAndContinue(`${target.company} ki ${target.title} job ka ATS Match khol diya hai.`);
+        return;
+      }
+    }
+    if (/\b(english me|english mein|language english|switch to english)\b/.test(lower)) {
+      voice.lang = 'en-IN';
+      speakAndContinue('Voice language English India set kar di hai.');
+      return;
+    }
+    if (/\b(hindi me|hindi mein|language hindi|switch to hindi)\b/.test(lower)) {
+      voice.lang = 'hi-IN';
+      speakAndContinue('Voice language Hindi set kar di hai.');
+      return;
+    }
+    if (/\b(help|kya bol sakta|commands batao|voice commands)\b/.test(lower)) {
+      speakAndContinue('Aap puri site voice se chala sakte ho: Search jaise "HR jobs Delhi dhundo", filter "sirf LinkedIn" ya "Glassdoor hatao", "neeche scroll karo", "Scalewave ka status interview karo", "Scalewave delete karo", "Mera naam Rahul set karo", ya "Chat clear karo".');
+      return;
+    }
+
+    // 2. Scroll / Modal close / Theme commands
+    if (/\b(scroll down|neeche scroll|niche scroll|neeche jao|niche jao|scroll niche)\b/.test(lower)) {
+      window.scrollBy({ top: 520, behavior: 'smooth' });
+      speakAndContinue('Neeche scroll kar diya.');
+      return;
+    }
+    if (/\b(scroll up|upar scroll|upar jao|scroll upar)\b/.test(lower)) {
+      window.scrollBy({ top: -520, behavior: 'smooth' });
+      speakAndContinue('Upar scroll kar diya.');
+      return;
+    }
+    if (/\b(top pe|sabse upar|go to top|back to top)\b/.test(lower)) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      speakAndContinue('Sabse upar le aaya hoon.');
+      return;
+    }
+    if (/\b(bottom pe|sabse niche|sabse neeche|go to bottom)\b/.test(lower)) {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+      speakAndContinue('Sabse neeche le aaya hoon.');
+      return;
+    }
+    if (/\b(modal band|popup band|close modal|add modal band|form band)\b/.test(lower)) {
+      document.getElementById('add-modal')?.classList.add('hidden');
+      document.getElementById('apply-modal')?.classList.add('hidden');
+      speakAndContinue('Window band kar di hai.');
+      return;
+    }
+    if (/\b(chat band|drawer band|icon mode|popup chhupao|close chat)\b/.test(lower)) {
+      closeDrawer();
+      speakAndContinue('Chat chhupa di hai, ab icon mode ON hai.');
+      return;
+    }
     if (/\b(dark mode|night mode|dark theme|black mode)\b/.test(lower)) {
       document.documentElement.classList.add('dark');
       localStorage.setItem('jd_theme', 'dark');
@@ -1570,7 +1845,170 @@
       return;
     }
 
-    // 3. Export CSV / Sync / Add Job modal
+    // 3. Clear chat history (safety-confirmed)
+    if (/\b(clear chat|chat clear|history delete|chat delete|chat saaf)\b/.test(lower)) {
+      voice.pendingAction = { type: 'clear_chat' };
+      speakAndContinue('Pakka poori chat history clear karoon? Haan bolo confirm karne ke liye, ya nahi bolo cancel ke liye.');
+      return;
+    }
+
+    // 4. Delete job from Tracker (safety-confirmed)
+    if (/\b(delete|hata do|hatao|remove|mita do)\b/.test(lower) && !/\b(linkedin|indeed|naukri|glassdoor|filter|chat|history)\b/.test(lower)) {
+      const target = findVoiceJobMatch(lower, state.tracked);
+      if (!target) {
+        speakAndContinue('Kaunsi job delete karni hai? Company ka naam bolo, jaise "Scalewave delete karo".');
+        return;
+      }
+      voice.pendingAction = { type: 'delete_job', job: target };
+      speakAndContinue(`Pakka ${target.company} ki ${target.title} job delete karoon? Haan bolo confirm karne ke liye, ya nahi bolo cancel ke liye.`);
+      return;
+    }
+
+    // 5. Modify Profile fields by voice (auto-saves to DB)
+    const profMap = [
+      { re: /\b(?:mera naam|my name|profile name|naam)\s+(?:set karo|karo|rakh do|hai)?\s*(.+?)(?:\s+(?:set karo|karo|rakh do|save karo|update karo))?$/i, id: 'prof-name', label: 'Naam', trigger: /\b(mera naam|my name|profile name)\b/i },
+      { re: /\b(?:target role|mera role|profile role)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-role', label: 'Target role', trigger: /\b(target role|mera role|profile role)\b/i },
+      { re: /\b(?:profile location|meri location|city)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-loc', label: 'Location', trigger: /\b(profile location|meri location)\b/i },
+      { re: /\b(?:skills|meri skills|profile skills)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-skills', label: 'Skills', trigger: /\b(profile skills|meri skills)\b/i },
+      { re: /\b(?:experience|profile experience)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-exp', label: 'Experience', trigger: /\b(profile experience)\b/i },
+      { re: /\b(?:expected ctc|ctc|salary expectation)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-ctc', label: 'Expected CTC', trigger: /\b(expected ctc|profile ctc)\b/i },
+      { re: /\b(?:notice period)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-notice', label: 'Notice period', trigger: /\b(notice period)\b/i },
+    ];
+    for (const rule of profMap) {
+      if (rule.trigger.test(text)) {
+        const m = text.match(rule.re);
+        const val = (m && m[1] || '').replace(/\b(set karo|karo|krdo|kardo|rakh do|update karo|save karo|me|ko)\b$/i, '').trim();
+        if (val) {
+          switchTab('profile');
+          const el = document.getElementById(rule.id);
+          if (el) el.value = val;
+          await saveProfile();
+          speakAndContinue(`Profile mein ${rule.label} "${val}" save kar diya hai.`);
+          return;
+        }
+      }
+    }
+    if (/\b(profile phone|mera number|mera phone)\b/.test(lower)) {
+      const ph = extractSpokenPhone(text);
+      if (ph) {
+        switchTab('profile');
+        document.getElementById('prof-phone').value = ph;
+        await saveProfile();
+        speakAndContinue(`Profile phone number ${ph} update kar diya hai.`);
+        return;
+      }
+    }
+    if (/\b(profile email|meri email|mera email)\b/.test(lower)) {
+      const em = extractSpokenEmail(text);
+      if (em) {
+        switchTab('profile');
+        document.getElementById('prof-email').value = em;
+        await saveProfile();
+        speakAndContinue(`Profile email ${em} update kar diya hai.`);
+        return;
+      }
+    }
+
+    // 6. Modify / Update a tracked job (status, phone, email, note, or open Edit modal)
+    const statusMap = {
+      applied: 'applied',
+      interview: 'interview',
+      offer: 'offer',
+      rejected: 'rejected',
+      reject: 'rejected',
+      saved: 'saved',
+      save: 'saved',
+    };
+    const statusMatch = lower.match(/\b(status|mark|karo|krdo|kardo)\b/) && lower.match(/\b(applied|interview|offer|rejected|reject|saved)\b/);
+    if (statusMatch && !/\b(dikhao|filter|page|tab)\b/.test(lower)) {
+      const newStatus = statusMap[statusMatch[1]];
+      const pool = state.activeTab === 'discover' ? [...state.tracked, ...state.lastRenderedJobs] : state.tracked;
+      const target = findVoiceJobMatch(lower, pool);
+      if (target) {
+        await saveJob(target, newStatus);
+        speakAndContinue(`${target.company} ki job ka status "${newStatus}" update kar diya hai.`);
+        return;
+      }
+      speakAndContinue('Kaunsi job ka status badalna hai? Company ka naam bolo.');
+      return;
+    }
+    if (/\b(phone|number)\b/.test(lower) && /\b(update|change|set|add|daalo|dalo|karo|krdo|kardo)\b/.test(lower) && !/\b(only phone|filter|profile)\b/.test(lower)) {
+      const ph = extractSpokenPhone(text);
+      const target = findVoiceJobMatch(lower, state.tracked);
+      if (ph && target) {
+        await saveJob({ ...target, apply_phone: ph }, target.status || 'saved');
+        speakAndContinue(`${target.company} mein WhatsApp number ${ph} save kar diya hai.`);
+        return;
+      }
+    }
+    if (/\b(email|mail)\b/.test(lower) && /\b(update|change|set|add|daalo|dalo|karo|krdo|kardo)\b/.test(lower) && !/\b(only email|filter|profile|draft|bhejo|send)\b/.test(lower)) {
+      const em = extractSpokenEmail(text);
+      const target = findVoiceJobMatch(lower, state.tracked);
+      if (em && target) {
+        await saveJob({ ...target, apply_email: em }, target.status || 'saved');
+        speakAndContinue(`${target.company} mein email ${em} save kar diya hai.`);
+        return;
+      }
+    }
+    if (/\bnote\b/.test(lower) && /\b(add|update|set|daalo|dalo|rakho|likho|karo)\b/.test(lower)) {
+      const target = findVoiceJobMatch(lower, state.tracked);
+      const notePart = text.split(/\bnote\b/i)[1]?.replace(/\b(add|update|set|daalo|dalo|rakho|likho|karo|krdo|kardo)\b$/gi, '').trim();
+      if (target && notePart) {
+        await saveJob({ ...target, reason: notePart }, target.status || 'saved');
+        speakAndContinue(`${target.company} ka note update kar diya: ${notePart}`);
+        return;
+      }
+    }
+    if (/\b(edit karo|modify karo|edit job|open edit)\b/.test(lower)) {
+      const target = findVoiceJobMatch(lower, state.tracked);
+      if (target) {
+        openAddModal(target);
+        speakAndContinue(`${target.company} ka edit form khol diya hai.`);
+        return;
+      }
+    }
+
+    // 7. Save / Open Mail / Open WhatsApp / Apply for a job
+    if (/\b(save karo|bookmark karo|tracker me daalo|tracker mein daalo)\b/.test(lower) && !/\b(profile|form)\b/.test(lower)) {
+      const pool = state.lastRenderedJobs.length ? state.lastRenderedJobs : state.discovered;
+      const target = findVoiceJobMatch(lower, pool);
+      if (target) {
+        await saveJob(target, 'saved');
+        speakAndContinue(`${target.company} ki ${target.title} job save kar di hai.`);
+        return;
+      }
+      speakAndContinue('Kaunsi job save karni hai? Pehle search karo ya company ka naam bolo.');
+      return;
+    }
+    if (/\b(form save|form submit|submit karo|job save karo)\b/.test(lower) && !document.getElementById('add-modal')?.classList.contains('hidden')) {
+      document.getElementById('add-job-form')?.requestSubmit();
+      speakAndContinue('Form submit kar diya hai.');
+      return;
+    }
+    if (/\b(mail kholo|email kholo|email draft|mail draft|mail karo)\b/.test(lower) && !/\b(only email|filter)\b/.test(lower)) {
+      const pool = state.activeTab === 'tracker' ? state.tracked : [...state.lastRenderedJobs, ...state.tracked];
+      const target = findVoiceJobMatch(lower, pool);
+      if (target) {
+        openApplyModal(target);
+        speakAndContinue(`${target.company} ke liye email draft khol diya hai. Check karke Send dabao.`);
+        return;
+      }
+    }
+    if (/\b(whatsapp kholo|whatsapp msg|whatsapp message|whatsapp bhejo)\b/.test(lower) && !/\b(queue|tab|page|all|sabko|list)\b/.test(lower)) {
+      const pool = state.activeTab === 'tracker' ? state.tracked : [...state.tracked, ...state.lastRenderedJobs];
+      const target = findVoiceJobMatch(lower, pool.filter((j) => Boolean(j.apply_phone)));
+      if (target) {
+        const draft = buildDraft(target);
+        const wa = buildWaUrl(target.apply_phone, draft.waBody);
+        if (wa) {
+          window.open(wa, '_blank', 'noopener,noreferrer');
+          speakAndContinue(`${target.company} ke WhatsApp par ready message khol diya hai.`);
+          return;
+        }
+      }
+    }
+
+    // 8. Export CSV / Sync / Add Job modal
     if (/\b(export csv|download csv|csv download)\b/.test(lower)) {
       window.location.href = '/api/jobs/export/';
       speakAndContinue('Job tracker ki CSV file download ho rahi hai.');
@@ -1587,14 +2025,27 @@
       return;
     }
 
-    // 4. Filter / Sort Discover Jobs
+    // 9. Tracker status filter by voice
+    const trackerFiltMatch = lower.match(/\b(applied|interview|offer|rejected|followup|follow-up|with phone)\b/);
+    if (trackerFiltMatch && /\b(dikhao|filter|list|tracker)\b/.test(lower) && !/\b(status|mark|delete)\b/.test(lower)) {
+      const key = trackerFiltMatch[1].replace('-', '_');
+      const map = { applied: 'applied', interview: 'interview', offer: 'offer', rejected: 'rejected', followup: 'followup_due', follow_up: 'followup_due', 'with phone': 'with_phone' };
+      switchTab('tracker');
+      const sel = document.getElementById('tracker-status-filter');
+      if (sel) sel.value = map[key] || 'all';
+      renderTracker();
+      speakAndContinue(`Tracker mein "${key}" jobs filter kar di hain.`);
+      return;
+    }
+
+    // 10. Discover Contact / Sort / 4-Platform Add/Remove/Select Filters
     if (/\b(only phone|phone wale|whatsapp wale|number wale jobs)\b/.test(lower)) {
       switchTab('discover');
       const sel = document.getElementById('filter-contact');
       if (sel) sel.value = 'phone';
       renderDiscovered();
-      const cnt = state.discovered.filter((j) => Boolean(j.apply_phone)).length;
-      speakAndContinue(cnt ? `Phone number wali ${cnt} jobs filter kar di hain.` : 'Is search mein phone number wali job nahi mili. Niche LinkedIn plus 91 launcher se posts khol sakte ho.');
+      const cnt = state.lastRenderedJobs.length;
+      speakAndContinue(`Phone number wali ${cnt} jobs filter kar di hain.`);
       return;
     }
     if (/\b(only email|email wale|mail wale jobs)\b/.test(lower)) {
@@ -1602,7 +2053,7 @@
       const sel = document.getElementById('filter-contact');
       if (sel) sel.value = 'email';
       renderDiscovered();
-      const cnt = state.discovered.filter((j) => Boolean(j.apply_email)).length;
+      const cnt = state.lastRenderedJobs.length;
       speakAndContinue(`Email wali ${cnt} jobs filter kar di hain.`);
       return;
     }
@@ -1613,16 +2064,28 @@
       speakAndContinue(`Chaar main platforms — LinkedIn, Indeed, Naukri aur Glassdoor — sab select kar diye hain (${state.lastRenderedJobs.length} jobs).`);
       return;
     }
-    const voicePlatformMatch = lower.match(/\b(linkedin|indeed|naukri|glassdoor)\b/);
-    if (voicePlatformMatch && !/\b(post|whatsapp|paste)\b/.test(lower)) {
-      const pKey = voicePlatformMatch[1];
+    const voicePlatformMatches = lower.match(/\b(linkedin|indeed|naukri|glassdoor)\b/g);
+    if (voicePlatformMatches && !/\b(post|whatsapp|paste|dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower)) {
+      const uniqueKeys = Array.from(new Set(voicePlatformMatches));
+      const labels = uniqueKeys.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ');
       switchTab('discover');
-      setSelectedPlatforms([pKey], { scroll: true });
-      const cnt = getPlatformCount(pKey);
-      const label = pKey[0].toUpperCase() + pKey.slice(1);
+      if (/\b(hide|hatao|remove|band|off)\b/.test(lower)) {
+        const next = state.selectedPlatforms.filter((k) => !uniqueKeys.includes(k));
+        setSelectedPlatforms(next, { scroll: true });
+        speakAndContinue(`${labels} hide kar diya hai.`);
+        return;
+      }
+      if (/\b(add|bhi|plus|jodo|on|also)\b/.test(lower)) {
+        const next = Array.from(new Set([...state.selectedPlatforms, ...uniqueKeys]));
+        setSelectedPlatforms(next, { scroll: true });
+        speakAndContinue(`${labels} bhi select kar diya hai (${state.lastRenderedJobs.length} jobs).`);
+        return;
+      }
+      setSelectedPlatforms(uniqueKeys, { scroll: true });
+      const cnt = state.lastRenderedJobs.length;
       speakAndContinue(cnt
-        ? `Sirf ${label} select kar diya hai. ${cnt} jobs dikh rahi hain.`
-        : `Abhi ${label} par koi saved ya live job nahi mili. Live auto-fetch ke liye SerpApi ya JSearch key add karo.`);
+        ? `Sirf ${labels} select kar diya hai. ${cnt} jobs dikh rahi hain.`
+        : `Abhi ${labels} par koi saved ya live job nahi mili. Alag role search try karo.`);
       return;
     }
     if (/\b(newest|latest jobs|nayi jobs|new jobs)\b/.test(lower) && !/\b(dhundo|search|find)\b/.test(lower)) {
@@ -1633,8 +2096,16 @@
       speakAndContinue('Jobs ko sabse nayi date ke hisaab se sort kar diya hai.');
       return;
     }
+    if (/\b(best match|sort score)\b/.test(lower)) {
+      switchTab('discover');
+      const s = document.getElementById('sort-jobs');
+      if (s) s.value = 'score';
+      renderDiscovered();
+      speakAndContinue('Jobs ko best match ke hisaab se sort kar diya hai.');
+      return;
+    }
 
-    // 5. Navigation commands (unless explicitly asking assistant to draft/message)
+    // 11. Navigation commands
     if (/\b(whatsapp queue|whatsapp tab|whatsapp dikhao|whatsapp page|whatsapp kholo)\b/.test(lower)) {
       switchTab('whatsapp');
       await loadWhatsAppQueue();
@@ -1664,25 +2135,40 @@
       speakAndContinue('Full AI Assistant chat khol diya hai.');
       return;
     }
+    if (/\b(assistant kholo|popup kholo)\b/.test(lower)) {
+      openDrawer();
+      speakAndContinue('Assistant chat khol di hai.');
+      return;
+    }
 
-    // 6. Live multi-platform job search command
-    if (/\b(dhundo|dhundh|search|find|fetch)\b/.test(lower) && /\b(job|jobs|opening|openings|python|data|ml|ai|react|django|developer|analyst|engineer|intern|fresher|remote)\b/.test(lower)) {
-      const q = extractVoiceSearchQuery(lower);
+    // 12. Live search for ANY job role / industry + optional platform + city/remote!
+    if (/\b(dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower)) {
+      const spokenPlatforms = Array.from(new Set(lower.match(/\b(linkedin|indeed|naukri|glassdoor)\b/g) || []));
+      const locMatch = lower.match(/\b(?:in|me|mein)\s+(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una|remote|india)\b/)
+        || lower.match(/\b(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una|remote)\b/);
+      const q = extractVoiceSearchQuery(lower)
+        .replace(/\b(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una)\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
       switchTab('discover');
+      if (spokenPlatforms.length) setSelectedPlatforms(spokenPlatforms);
       const inp = document.getElementById('search-query');
-      if (inp) inp.value = q;
+      if (inp && q) inp.value = q;
+      const locInp = document.getElementById('search-location');
+      if (locInp && locMatch) locInp.value = locMatch[1][0].toUpperCase() + locMatch[1].slice(1);
       const fresher = document.getElementById('search-fresher');
-      if (fresher && /\b(fresher|intern|entry)\b/.test(lower)) fresher.checked = true;
+      if (fresher) fresher.checked = /\b(fresher|intern|entry)\b/.test(lower);
       await searchJobs();
-      const top = state.discovered[0];
+      const cnt = state.lastRenderedJobs.length;
+      const top = state.lastRenderedJobs[0];
       const msg = top
-        ? `${q} ke liye ${state.discovered.length} live jobs mil gayi! Top match hai ${top.title} at ${top.company}.`
-        : `${q} ke liye koi live API job nahi mili. Niche platform launchers se try karo.`;
+        ? `${q || 'jobs'} ke liye ${cnt} jobs mil gayi! Top match hai ${top.title} at ${top.company}.`
+        : `${q || 'jobs'} ke liye abhi selected platforms par koi job nahi mili.`;
       speakAndContinue(msg);
       return;
     }
 
-    // 7. Everything else goes straight to the live connected n8n ai Career assistant!
+    // 13. Everything else goes straight to live n8n ai Career assistant (gpt-6.1-terra)!
     voice.lastUserText = '';
     const reply = await sendAssistantMessage(text, { skipTts: true });
     speakAndContinue(reply || 'Done! Screen par reply dekh lo.', { alreadyLogged: true });
@@ -1944,7 +2430,83 @@
 
     document.getElementById('tracker-search').addEventListener('input', renderTracker);
     document.getElementById('tracker-status-filter').addEventListener('change', renderTracker);
+    document.getElementById('btn-view-list')?.addEventListener('click', () => {
+      state.trackerView = 'list';
+      renderTracker();
+    });
+    document.getElementById('btn-view-kanban')?.addEventListener('click', () => {
+      state.trackerView = 'kanban';
+      renderTracker();
+    });
     document.getElementById('btn-sync-n8n').addEventListener('click', () => loadTracker(true));
+
+    // Match JD Modal controls
+    document.getElementById('btn-close-match')?.addEventListener('click', () => document.getElementById('match-modal')?.classList.add('hidden'));
+    document.getElementById('btn-match-ai-tailor')?.addEventListener('click', () => {
+      if (state.currentMatchJob) openMatchModal(state.currentMatchJob, true);
+    });
+    document.getElementById('btn-match-copy')?.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(document.getElementById('match-cover-letter')?.value || '');
+      toast('Tailored cover letter copied!', 'success');
+    });
+    document.getElementById('btn-match-use-email')?.addEventListener('click', () => {
+      if (!state.currentMatchJob) return;
+      const body = document.getElementById('match-cover-letter')?.value || '';
+      document.getElementById('match-modal')?.classList.add('hidden');
+      openApplyModal(state.currentMatchJob, state.currentMatchSubject || undefined, body);
+    });
+    document.getElementById('btn-match-mock-interview')?.addEventListener('click', () => {
+      if (!state.currentMatchJob) return;
+      document.getElementById('match-modal')?.classList.add('hidden');
+      startMockInterview(state.currentMatchJob);
+    });
+
+    // PDF Resume Upload
+    document.getElementById('btn-upload-resume')?.addEventListener('click', uploadResumePdf);
+
+    // Quick-Share Bookmarklet
+    initBookmarklet();
+
+    // Optional Multi-User Auth
+    let authMode = 'login';
+    const setAuthMode = (mode) => {
+      authMode = mode;
+      const isSignup = mode === 'signup';
+      document.getElementById('auth-mode-login').className = `py-1.5 rounded-lg text-xs font-bold ${!isSignup ? 'bg-indigo-600 text-white' : 'jd-muted'}`;
+      document.getElementById('auth-mode-signup').className = `py-1.5 rounded-lg text-xs font-bold ${isSignup ? 'bg-indigo-600 text-white' : 'jd-muted'}`;
+      document.getElementById('auth-email-wrap').classList.toggle('hidden', !isSignup);
+      document.getElementById('btn-auth-submit').textContent = isSignup ? 'Create Account' : 'Sign In';
+    };
+    document.getElementById('btn-auth-modal')?.addEventListener('click', () => {
+      refreshAuthStatus();
+      document.getElementById('auth-modal')?.classList.remove('hidden');
+    });
+    document.getElementById('btn-close-auth')?.addEventListener('click', () => document.getElementById('auth-modal')?.classList.add('hidden'));
+    document.getElementById('auth-mode-login')?.addEventListener('click', () => setAuthMode('login'));
+    document.getElementById('auth-mode-signup')?.addEventListener('click', () => setAuthMode('signup'));
+    document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = document.getElementById('auth-username').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const email = document.getElementById('auth-email').value.trim();
+      try {
+        await api(authMode === 'signup' ? '/api/auth/signup/' : '/api/auth/login/', {
+          method: 'POST',
+          body: JSON.stringify({ username, password, email }),
+        });
+        toast(authMode === 'signup' ? 'Account created & signed in!' : 'Signed in!', 'success');
+        document.getElementById('auth-modal')?.classList.add('hidden');
+        await Promise.all([refreshAuthStatus(), loadProfile(), loadTracker(false), loadChatHistory(), loadWhatsAppQueue()]);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    document.getElementById('btn-auth-logout')?.addEventListener('click', async () => {
+      await api('/api/auth/logout/', { method: 'POST' });
+      toast('Logged out.', 'info');
+      document.getElementById('auth-modal')?.classList.add('hidden');
+      await Promise.all([refreshAuthStatus(), loadProfile(), loadTracker(false), loadChatHistory(), loadWhatsAppQueue()]);
+    });
 
     document.getElementById('btn-wa-add-job').addEventListener('click', () => openAddModal());
     document.getElementById('btn-wa-launch-next').addEventListener('click', () => {
@@ -2010,13 +2572,243 @@
     initVoiceMic();
   }
 
+  // --- Pro Feature Helpers (Analytics, Kanban, Follow-ups, Match JD, Mock Interview, PDF Upload, Auth, Bookmarklet) ---
+  function renderTrackerAnalytics(c) {
+    const el = document.getElementById('tracker-analytics');
+    if (!el) return;
+    const total = Math.max(1, c.total || 0);
+    const stages = [
+      ['Saved', c.saved || 0, 'bg-slate-400'],
+      ['Applied', c.applied || 0, 'bg-indigo-500'],
+      ['Interview', c.interview || 0, 'bg-amber-500'],
+      ['Offer', c.offer || 0, 'bg-emerald-500'],
+      ['Rejected', c.rejected || 0, 'bg-rose-500'],
+    ];
+    el.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs font-bold flex items-center gap-2">
+          <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-500"></i>
+          Pipeline Analytics
+        </div>
+        <div class="text-xs font-semibold jd-muted">
+          Response Rate: <span class="text-emerald-600 dark:text-emerald-400 font-extrabold">${c.responseRate || 0}%</span>
+        </div>
+      </div>
+      <div class="h-3 rounded-full overflow-hidden flex bg-slate-200 dark:bg-slate-800">
+        ${stages.map(([lbl, n, cls]) => n > 0 ? `<div class="${cls}" title="${lbl}: ${n}" style="width:${(n / total) * 100}%"></div>` : '').join('')}
+      </div>
+      <div class="flex flex-wrap gap-3 text-[11px] jd-muted">
+        ${stages.map(([lbl, n, cls]) => `<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full ${cls}"></span>${lbl}: <strong class="text-slate-700 dark:text-slate-200">${n}</strong></span>`).join('')}
+      </div>
+    `;
+  }
+
+  function renderKanban(rows, kanbanEl) {
+    const cols = [
+      ['saved', 'Saved', 'border-t-slate-400'],
+      ['applied', 'Applied', 'border-t-indigo-500'],
+      ['interview', 'Interview', 'border-t-amber-500'],
+      ['offer', 'Offer', 'border-t-emerald-500'],
+      ['rejected', 'Rejected', 'border-t-rose-500'],
+    ];
+    kanbanEl.innerHTML = cols.map(([key, title, topCls]) => {
+      const colRows = rows.filter((r) => r.status === key);
+      return `
+        <div class="jd-card jd-kanban-col p-3 border-t-4 ${topCls} space-y-2.5" data-kanban-col="${key}">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold">${title}</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full jd-surface-2 jd-muted">${colRows.length}</span>
+          </div>
+          <div class="space-y-2">
+            ${colRows.length ? colRows.map((j) => `
+              <div class="jd-surface-2 border rounded-xl p-2.5 space-y-1.5 jd-kanban-card" draggable="true" data-drag-key="${esc(j.dedupe_key)}" style="border-color: var(--jd-border)">
+                <div class="font-bold text-xs leading-snug line-clamp-2">${esc(j.title)}</div>
+                <div class="text-[11px] jd-muted truncate">${esc(j.company)}</div>
+                <div class="flex items-center justify-between gap-1 pt-1">
+                  <span class="text-[10px] font-semibold jd-muted">${esc(j.source)}</span>
+                  <span class="jd-pill ${scoreClass(j.score)}">${j.score}/10</span>
+                </div>
+              </div>
+            `).join('') : '<div class="text-[11px] jd-muted text-center py-6">Drop card here</div>'}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    kanbanEl.querySelectorAll('[data-drag-key]').forEach((card) => {
+      card.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('text/plain', card.dataset.dragKey);
+        card.classList.add('opacity-50');
+      });
+      card.addEventListener('dragend', () => card.classList.remove('opacity-50'));
+    });
+    kanbanEl.querySelectorAll('[data-kanban-col]').forEach((col) => {
+      col.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        col.classList.add('jd-kanban-drop-active');
+      });
+      col.addEventListener('dragleave', () => col.classList.remove('jd-kanban-drop-active'));
+      col.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        col.classList.remove('jd-kanban-drop-active');
+        const key = e.dataTransfer.getData('text/plain');
+        const job = state.tracked.find((x) => x.dedupe_key === key);
+        const newStatus = col.dataset.kanbanCol;
+        if (job && newStatus && job.status !== newStatus) {
+          await saveJob(job, newStatus);
+        }
+      });
+    });
+  }
+
+  async function loadFollowupsBanner() {
+    const el = document.getElementById('tracker-followups-banner');
+    if (!el) return;
+    try {
+      const data = await api('/api/jobs/followups/');
+      if (!data.dueCount) {
+        el.className = 'hidden';
+        el.innerHTML = '';
+        return;
+      }
+      el.className = 'jd-card p-4 border-l-4 border-l-rose-500 bg-rose-50/50 dark:bg-rose-950/25 space-y-2.5';
+      el.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+            <i data-lucide="bell-ring" class="w-4 h-4"></i>
+            ${data.dueCount} Follow-up Reminder(s) Due Today!
+          </div>
+          <span class="text-[11px] jd-muted">7-day auto check</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          ${data.due.slice(0, 5).map((j, i) => `
+            <div class="jd-surface border rounded-xl px-3 py-2 flex items-center gap-2 text-xs" style="border-color: var(--jd-border)">
+              <span class="font-bold">${esc(j.company)}</span>
+              <button type="button" data-fu-mail="${i}" class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline">Email</button>
+              ${j.followupWaUrl ? `<a href="${esc(j.followupWaUrl)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline">WA</a>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+      el.querySelectorAll('[data-fu-mail]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = data.due[Number(btn.dataset.fuMail)];
+          if (item) openApplyModal(item, item.followupSubject, item.followupBody);
+        });
+      });
+      refreshIcons();
+    } catch (_) {}
+  }
+
+  async function openMatchModal(job, useAi = false) {
+    state.currentMatchJob = job;
+    const modal = document.getElementById('match-modal');
+    if (!modal) return;
+    document.getElementById('match-modal-title').textContent = `${job.title} — ${job.company}`;
+    document.getElementById('match-modal-meta').textContent = `${job.source || ''} · ${job.job_location || 'India'}`;
+    document.getElementById('match-cover-letter').value = useAi ? 'GPT tailored draft ban raha hoon...' : 'Analyzing JD...';
+    modal.classList.remove('hidden');
+    refreshIcons();
+    try {
+      const data = await api('/api/jobs/match/', { method: 'POST', body: JSON.stringify({ job, useAi }) });
+      state.currentMatchSubject = data.subject || '';
+      document.getElementById('match-ats-score').textContent = `${data.atsScore}%`;
+      document.getElementById('match-ats-bar').style.width = `${data.atsScore}%`;
+      document.getElementById('match-skills-matched').innerHTML = (data.matchedSkills || [])
+        .map((s) => `<span class="jd-pill bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">✓ ${esc(s)}</span>`).join('');
+      document.getElementById('match-skills-missing').innerHTML = (data.missingSkills || [])
+        .map((s) => `<span class="jd-pill bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">Missing: ${esc(s)}</span>`).join('');
+      document.getElementById('match-tips').innerHTML = (data.tips || []).map((t) => `<li>${esc(t)}</li>`).join('');
+      document.getElementById('match-cover-letter').value = data.coverLetter || '';
+      if (data.mode === 'n8n_gpt') toast('Cover letter tailored via GPT!', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
+  function startMockInterview(job) {
+    voice.interviewJob = job;
+    voice.interviewTurn = 0;
+    startLiveVoice(true);
+    const intro = `Namaste! Main ${job.company} ke ${job.title} role ke liye aapka mock interview le raha hoon. Chaliye start karte hain — apna short introduction dijiye.`;
+    voice.lastUserText = `Mock Interview Start: ${job.title} @ ${job.company}`;
+    speakAndContinue(intro);
+  }
+
+  async function uploadResumePdf() {
+    const inp = document.getElementById('resume-pdf-input');
+    const st = document.getElementById('resume-upload-status');
+    const file = inp?.files?.[0];
+    if (!file) return toast('Please choose a PDF file first.', 'warn');
+    if (st) st.textContent = 'Parsing PDF...';
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/profile/resume-upload/', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': getCsrfToken() },
+        credentials: 'same-origin',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Upload failed');
+      await loadProfile();
+      const fields = (data.extractedFields || []).join(', ');
+      if (st) st.innerHTML = `<span class="text-emerald-600 font-semibold">Auto-filled (${data.pages}p): ${esc(fields || 'Saved')}</span>`;
+      toast('Resume parsed & Profile auto-filled!', 'success');
+    } catch (err) {
+      if (st) st.innerHTML = `<span class="text-rose-600 font-semibold">${esc(err.message)}</span>`;
+      toast(err.message, 'error');
+    }
+  }
+
+  async function refreshAuthStatus() {
+    try {
+      const data = await api('/api/auth/me/');
+      state.auth = { authenticated: Boolean(data.authenticated), username: data.username || '' };
+      const lbl = document.getElementById('sidebar-auth-label');
+      if (lbl) lbl.textContent = state.auth.authenticated ? `@${state.auth.username}` : 'Sign In / Account';
+      document.getElementById('auth-logged-in-panel')?.classList.toggle('hidden', !state.auth.authenticated);
+      document.getElementById('auth-form')?.classList.toggle('hidden', state.auth.authenticated);
+      const disp = document.getElementById('auth-username-display');
+      if (disp) disp.textContent = `@${state.auth.username}`;
+    } catch (_) {}
+  }
+
+  function initBookmarklet() {
+    const base = window.location.origin;
+    const code = `javascript:(()=>{const t=(window.getSelection&&String(window.getSelection()))||'';const u=location.href;window.open('${base}/?share_text='+encodeURIComponent(t.slice(0,2500))+'&share_url='+encodeURIComponent(u),'_blank');})();`;
+    const link = document.getElementById('bookmarklet-link');
+    if (link) link.href = code;
+    document.getElementById('btn-copy-bookmarklet')?.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(code);
+      toast('Bookmarklet code copied!', 'success');
+    });
+  }
+
+  function handleIncomingShareParams() {
+    const params = new URLSearchParams(window.location.search);
+    const sharedText = (params.get('share_text') || '').trim();
+    const sharedUrl = (params.get('share_url') || '').trim();
+    if (!sharedText && !sharedUrl && !params.get('paste')) return;
+    openAddModal({ apply_url: sharedUrl });
+    const txt = [sharedText, sharedUrl].filter(Boolean).join('\n');
+    const ta = document.getElementById('paste-jd-text');
+    if (ta && txt) {
+      ta.value = txt;
+      parseJdText();
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+
   // --- Boot ---
   async function boot() {
     initTheme();
     bindEvents();
     refreshIcons();
-    await Promise.all([loadStatus(), loadProfile(), loadTracker(false)]);
+    await Promise.all([loadStatus(), refreshAuthStatus(), loadProfile(), loadTracker(false)]);
     await Promise.all([loadChatHistory(), loadWhatsAppQueue(), searchJobs()]);
+    handleIncomingShareParams();
   }
 
   boot();

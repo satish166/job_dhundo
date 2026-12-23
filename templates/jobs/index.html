@@ -65,7 +65,11 @@
       </nav>
 
       <!-- Sidebar Footer -->
-      <div class="p-3.5 border-t" style="border-color: var(--jd-border)">
+      <div class="p-3.5 border-t space-y-2" style="border-color: var(--jd-border)">
+        <button id="btn-auth-modal" type="button" class="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+          <i data-lucide="user-circle" class="w-4 h-4 text-indigo-500"></i>
+          <span id="sidebar-auth-label" class="truncate">Sign In / Account</span>
+        </button>
         <div class="flex items-center gap-2">
           <button id="btn-theme-toggle" title="Toggle Dark Mode" class="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
             <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
@@ -207,6 +211,8 @@
         <!-- TAB 2: TRACKER -->
         <section id="tab-tracker" class="hidden space-y-5 jd-fade-in">
           <div id="tracker-stats" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></div>
+          <div id="tracker-analytics" class="jd-card p-4 space-y-2.5"></div>
+          <div id="tracker-followups-banner" class="hidden"></div>
 
           <div class="jd-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-2">
@@ -224,6 +230,10 @@
                 <option value="with_phone">Has WhatsApp / Phone</option>
                 <option value="followup_due">Follow-up Due</option>
               </select>
+              <div class="inline-flex rounded-xl border p-0.5 jd-surface-2" style="border-color: var(--jd-border)">
+                <button type="button" id="btn-view-list" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-indigo-600 text-white transition">List</button>
+                <button type="button" id="btn-view-kanban" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold jd-muted hover:text-indigo-500 transition">Kanban</button>
+              </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <a href="/api/jobs/export/" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
@@ -242,6 +252,7 @@
           </div>
 
           <div id="tracker-list" class="space-y-3"></div>
+          <div id="tracker-kanban" class="hidden grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3"></div>
         </section>
 
         <!-- TAB 3: WHATSAPP QUEUE -->
@@ -404,6 +415,34 @@
             </form>
 
             <div class="space-y-4">
+              <div class="jd-card p-5 space-y-3 border-l-4 border-l-indigo-500">
+                <h3 class="font-bold text-sm flex items-center gap-2">
+                  <i data-lucide="file-up" class="w-4 h-4 text-indigo-500"></i>
+                  Upload PDF Resume (Auto-Fill Profile)
+                </h3>
+                <p class="text-[11px] jd-muted">Max 5 MB PDF. Skills, phone, email, LinkedIn, GitHub aur bio automatic bhar kar save ho jayenge (file server par store nahi hoti).</p>
+                <div class="flex items-center gap-2">
+                  <input id="resume-pdf-input" type="file" accept="application/pdf,.pdf" class="text-[11px] w-full file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700" />
+                </div>
+                <button id="btn-upload-resume" type="button" class="w-full jd-btn-primary rounded-xl py-2 text-xs inline-flex items-center justify-center gap-1.5">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Parse &amp; Auto-Fill Profile
+                </button>
+                <div id="resume-upload-status" class="text-[11px] jd-muted"></div>
+              </div>
+
+              <div class="jd-card p-5 space-y-3 border-l-4 border-l-emerald-500">
+                <h3 class="font-bold text-sm flex items-center gap-2">
+                  <i data-lucide="bookmark-plus" class="w-4 h-4 text-emerald-600"></i>
+                  Quick-Share Bookmarklet (1-Tap Save)
+                </h3>
+                <p class="text-[11px] jd-muted">Kisi bhi LinkedIn / Indeed / Naukri / Glassdoor post ka text select karke bookmarklet dabao — seedha Job Dhundo ke <strong>Paste JD</strong> mein parsed khulega!</p>
+                <div class="flex flex-wrap gap-2">
+                  <a id="bookmarklet-link" href="#" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">+ Save to Job Dhundo</a>
+                  <button id="btn-copy-bookmarklet" type="button" class="px-3 py-2 rounded-xl border text-xs font-semibold hover:border-emerald-500 transition" style="border-color: var(--jd-border)">Copy Code</button>
+                </div>
+                <p class="text-[10px] jd-muted">Desktop: button ko Bookmarks bar par drag karo. Mobile: "Copy Code" karke bookmark URL mein paste karo.</p>
+              </div>
+
               <div class="jd-card p-5 space-y-3">
                 <h3 class="font-bold text-sm flex items-center gap-2">
                   <i data-lucide="plug-zap" class="w-4 h-4 text-indigo-500"></i>
@@ -645,6 +684,93 @@
       class="absolute top-1 right-1 z-20 w-6 h-6 rounded-full bg-slate-900/85 hover:bg-rose-600 text-white border border-white/50 flex items-center justify-center shadow-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition">
       <i data-lucide="x" class="w-3.5 h-3.5"></i>
     </button>
+  </div>
+
+  <!-- JD Match & Tailored Cover Letter Modal -->
+  <div id="match-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm p-4 flex items-center justify-center">
+    <div class="jd-surface border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto jd-scrollbar p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <span class="jd-pill bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 mb-1">ATS Resume Match &amp; Cover Note</span>
+          <h3 id="match-modal-title" class="text-lg font-extrabold">Job Title</h3>
+          <p id="match-modal-meta" class="text-xs jd-muted"></p>
+        </div>
+        <button id="btn-close-match" type="button" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="jd-surface-2 border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-4" style="border-color: var(--jd-border)">
+        <div class="text-center shrink-0 min-w-[92px]">
+          <div id="match-ats-score" class="text-3xl font-extrabold text-indigo-600 dark:text-indigo-400">--%</div>
+          <div class="text-[10px] font-bold uppercase tracking-wider jd-muted">ATS Match</div>
+        </div>
+        <div class="flex-1 space-y-2">
+          <div class="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+            <div id="match-ats-bar" class="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <div id="match-skills-matched" class="flex flex-wrap gap-1.5"></div>
+          <div id="match-skills-missing" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+      <div class="space-y-1">
+        <div class="text-xs font-bold">Resume Tips</div>
+        <ul id="match-tips" class="text-xs jd-muted list-disc pl-5 space-y-1"></ul>
+      </div>
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-xs font-bold">Tailored Cover Letter / Message</label>
+          <button id="btn-match-ai-tailor" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-indigo-400/70 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition">Deep AI Tailor (GPT)</button>
+        </div>
+        <textarea id="match-cover-letter" rows="8" class="jd-input w-full rounded-xl px-3 py-2 font-mono text-xs leading-relaxed"></textarea>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 pt-2 border-t" style="border-color: var(--jd-border)">
+        <button id="btn-match-use-email" type="button" class="jd-btn-primary rounded-xl px-4 py-2 text-xs inline-flex items-center gap-1.5">
+          <i data-lucide="mail" class="w-3.5 h-3.5"></i> Use in Email
+        </button>
+        <button id="btn-match-copy" type="button" class="px-3.5 py-2 rounded-xl border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Copy Note</button>
+        <button id="btn-match-mock-interview" type="button" class="ml-auto px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition">
+          <i data-lucide="headset" class="w-3.5 h-3.5"></i> Mock Interview
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Optional Multi-User Auth Modal -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm p-4 flex items-center justify-center">
+    <div class="jd-surface border rounded-2xl w-full max-w-sm p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold">Account (Multi-User Mode)</h3>
+          <p class="text-[11px] jd-muted">Login karne par aapka private Tracker, Profile &amp; Chat alag save hota hai.</p>
+        </div>
+        <button id="btn-close-auth" type="button" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="auth-logged-in-panel" class="hidden space-y-3 text-center">
+        <div class="text-sm font-bold">Signed in as <span id="auth-username-display" class="text-indigo-500"></span></div>
+        <button id="btn-auth-logout" type="button" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition">Logout</button>
+      </div>
+      <form id="auth-form" class="space-y-3">
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl jd-surface-2 border" style="border-color: var(--jd-border)">
+          <button type="button" id="auth-mode-login" class="py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white">Sign In</button>
+          <button type="button" id="auth-mode-signup" class="py-1.5 rounded-lg text-xs font-bold jd-muted">Create Account</button>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Username</label>
+          <input id="auth-username" type="text" required minlength="3" class="jd-input w-full rounded-xl px-3 py-2 text-sm" placeholder="e.g. satish_dev" />
+        </div>
+        <div id="auth-email-wrap" class="hidden">
+          <label class="block text-xs font-semibold mb-1">Email (optional)</label>
+          <input id="auth-email" type="email" class="jd-input w-full rounded-xl px-3 py-2 text-sm" placeholder="you@example.com" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Password</label>
+          <input id="auth-password" type="password" required minlength="6" class="jd-input w-full rounded-xl px-3 py-2 text-sm" placeholder="Min 6 characters" />
+        </div>
+        <button id="btn-auth-submit" type="submit" class="w-full jd-btn-primary rounded-xl py-2.5 text-xs">Sign In</button>
+      </form>
+    </div>
   </div>
 
   <!-- Toast Stack -->

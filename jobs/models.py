@@ -1,4 +1,6 @@
+from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 
 class TrackedJob(models.Model):
@@ -10,7 +12,14 @@ class TrackedJob(models.Model):
         ('offer', 'Offer'),
     ]
 
-    dedupe_key = models.CharField(max_length=180, unique=True, db_index=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='tracked_jobs',
+    )
+    dedupe_key = models.CharField(max_length=180, db_index=True)
     title = models.CharField(max_length=200)
     company = models.CharField(max_length=160)
     job_location = models.CharField(max_length=180, blank=True, default='')
@@ -33,6 +42,18 @@ class TrackedJob(models.Model):
         ordering = ['-updated_at', '-id']
         verbose_name = 'Tracked Job'
         verbose_name_plural = 'Tracked Jobs'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['owner', 'dedupe_key'],
+                condition=Q(owner__isnull=False),
+                name='uniq_trackedjob_owner_key',
+            ),
+            models.UniqueConstraint(
+                fields=['dedupe_key'],
+                condition=Q(owner__isnull=True),
+                name='uniq_trackedjob_anon_key',
+            ),
+        ]
 
     def __str__(self) -> str:
         return f'{self.company} — {self.title} ({self.status})'
@@ -60,6 +81,13 @@ class TrackedJob(models.Model):
 
 
 class UserProfile(models.Model):
+    owner = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='job_dhundo_profile',
+    )
     full_name = models.CharField(max_length=120, default='Your Name')
     email = models.EmailField(blank=True, default='')
     phone = models.CharField(max_length=40, blank=True, default='')
@@ -117,6 +145,13 @@ class UserProfile(models.Model):
 class ChatMessage(models.Model):
     ROLE_CHOICES = [('user', 'User'), ('assistant', 'Assistant')]
 
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='chat_messages',
+    )
     session_id = models.CharField(max_length=80, default='default', db_index=True)
     role = models.CharField(max_length=16, choices=ROLE_CHOICES)
     content = models.TextField()
@@ -142,3 +177,21 @@ class ChatMessage(models.Model):
             'cards': self.cards_json or [],
             'timestamp': self.created_at.isoformat(),
         }
+
+
+class SearchCache(models.Model):
+    cache_key = models.CharField(max_length=255, unique=True, db_index=True)
+    query = models.CharField(max_length=200, blank=True, default='')
+    location = models.CharField(max_length=120, blank=True, default='')
+    fresher = models.BooleanField(default=False)
+    platforms = models.CharField(max_length=120, blank=True, default='')
+    payload_json = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Job Search Cache'
+        verbose_name_plural = 'Job Search Caches'
+
+    def __str__(self) -> str:
+        return f'{self.query} ({self.location})'

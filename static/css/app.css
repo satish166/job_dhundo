@@ -343,3 +343,22 @@ html.dark .jd-chat-md a {
     opacity: 0;
   }
 }
+
+/* Kanban Drag & Drop columns */
+.jd-kanban-col {
+  min-height: 280px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.jd-kanban-drop-active {
+  border-color: #4f46e5 !important;
+  background-color: rgba(79, 70, 229, 0.08) !important;
+}
+
+.jd-kanban-card {
+  cursor: grab;
+}
+
+.jd-kanban-card:active {
+  cursor: grabbing;
+}

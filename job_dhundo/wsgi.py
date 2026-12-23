@@ -20,7 +20,7 @@ def _bootstrap_vercel_db() -> None:
 
             existing = connection.introspection.table_names()
             connection.close()
-            if 'jobs_trackedjob' in existing:
+            if 'jobs_trackedjob' in existing and 'jobs_searchcache' in existing:
                 return
             unpooled = os.getenv('DATABASE_URL_UNPOOLED', '').strip()
             env = {**os.environ, 'DATABASE_URL': unpooled} if unpooled else dict(os.environ)
@@ -32,12 +32,13 @@ def _bootstrap_vercel_db() -> None:
                 cwd=str(base_dir),
                 check=True,
             )
-            subprocess.run(
-                [sys.executable, manage_py, 'seed_jobs'],
-                env=env,
-                cwd=str(base_dir),
-                check=True,
-            )
+            if 'jobs_trackedjob' not in existing:
+                subprocess.run(
+                    [sys.executable, manage_py, 'seed_jobs'],
+                    env=env,
+                    cwd=str(base_dir),
+                    check=True,
+                )
         except Exception as exc:
             print(f'[job_dhundo] Vercel Postgres bootstrap failed: {exc}', file=sys.stderr)
         return
