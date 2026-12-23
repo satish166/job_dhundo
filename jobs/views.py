@@ -210,10 +210,11 @@ def api_profile(request):
 @require_http_methods(['GET'])
 def api_jobs_search(request):
     profile = _get_profile().to_dict()
-    q = request.GET.get('q', '').strip() or 'python data science'
+    q = request.GET.get('q', '').strip()
     location = request.GET.get('location', '').strip() or 'India'
     fresher = request.GET.get('fresher', '0').lower() in ('1', 'true', 'yes')
-    result = search_all_platforms(q, location, fresher, profile)
+    platforms = request.GET.get('platforms', '').strip() or None
+    result = search_all_platforms(q, location, fresher, profile, selected_platforms=platforms)
     return JsonResponse({'ok': True, 'query': q, 'location': location, 'fresher': fresher, **result})
 
 

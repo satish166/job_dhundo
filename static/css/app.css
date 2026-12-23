@@ -245,7 +245,25 @@ html.dark .jd-chat-md a {
   overflow: hidden;
 }
 
-/* Live Talking Voice Assistant Orb */
+/* Fit AI Assistant cleanly inside viewport without double outer scroll */
+.jd-assistant-shell {
+  height: calc(100dvh - 11.25rem);
+  min-height: 360px;
+}
+
+@media (min-width: 1024px) {
+  .jd-assistant-shell {
+    height: calc(100dvh - 7.75rem);
+    min-height: 420px;
+  }
+}
+
+/* Live Talking Voice Assistant Orb & Draggable Corner Widget */
+.jd-voice-dragging {
+  transition: none !important;
+  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.45), 0 0 0 2px rgba(99, 102, 241, 0.45) !important;
+}
+
 .jd-voice-orb {
   position: relative;
 }

@@ -119,10 +119,10 @@
               <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                 <div>
                   <span class="jd-pill bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 mb-2">
-                    <i data-lucide="zap" class="w-3 h-3"></i> Multi-Platform Live Search
+                    <i data-lucide="zap" class="w-3 h-3"></i> LinkedIn · Indeed · Naukri · Glassdoor
                   </span>
-                  <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Saare platforms ki jobs ek jagah</h2>
-                  <p class="text-xs sm:text-sm jd-muted mt-0.5">Live JSON feeds + instant deep-search launchers for LinkedIn, Naukri, Indeed, Internshala &amp; more.</p>
+                  <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Sirf 4 main platforms — koi bhi job search karo</h2>
+                  <p class="text-xs sm:text-sm jd-muted mt-0.5">Baaki sab platforms hide kar diye hain. Niche select karo konsa platform show karna hai.</p>
                 </div>
                 <button id="btn-ask-best-job" class="self-start sm:self-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition">
                   <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
@@ -133,47 +133,48 @@
               <form id="search-form" class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
                 <div class="md:col-span-5 relative">
                   <i data-lucide="search" class="w-4 h-4 jd-muted absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                  <input id="search-query" type="text" value="python data science" placeholder="Role, skill (e.g. Data Science, ML, Django, React)..." class="jd-input w-full rounded-xl pl-10 pr-3 py-2.5 text-sm" />
+                  <input id="search-query" type="text" value="" placeholder="Koi bhi job search karo (e.g. Python, HR, Sales, Accountant, Design...)" class="jd-input w-full rounded-xl pl-10 pr-3 py-2.5 text-sm" />
                 </div>
                 <div class="md:col-span-3 relative">
                   <i data-lucide="map-pin" class="w-4 h-4 jd-muted absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                   <input id="search-location" type="text" value="India" placeholder="City / Remote / India" class="jd-input w-full rounded-xl pl-10 pr-3 py-2.5 text-sm" />
                 </div>
                 <label class="md:col-span-2 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer select-none jd-surface-2" style="border-color: var(--jd-border)">
-                  <input id="search-fresher" type="checkbox" class="accent-indigo-600 w-4 h-4" checked />
+                  <input id="search-fresher" type="checkbox" class="accent-indigo-600 w-4 h-4" />
                   Fresher / Intern
                 </label>
                 <button type="submit" id="btn-search-submit" class="md:col-span-2 jd-btn-primary rounded-xl px-4 py-2.5 text-sm flex items-center justify-center gap-2">
                   <i data-lucide="search" class="w-4 h-4"></i>
-                  <span>Fetch Jobs</span>
+                  <span>Search Jobs</span>
                 </button>
               </form>
 
-              <!-- Quick Presets -->
+              <!-- Quick Presets (Any Role / Industry) -->
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-[11px] font-semibold jd-muted">Quick search:</span>
-                <button type="button" data-preset="data science python" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Data Science</button>
-                <button type="button" data-preset="machine learning ai" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">AI / ML Engineer</button>
-                <button type="button" data-preset="django python" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Django / Python</button>
-                <button type="button" data-preset="data analyst sql" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Data Analyst</button>
-                <button type="button" data-preset="frontend react" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Frontend / React</button>
+                <button type="button" data-preset="" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">All Saved</button>
+                <button type="button" data-preset="python" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Python / IT</button>
+                <button type="button" data-preset="data analyst" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Data Analyst</button>
+                <button type="button" data-preset="sales" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Sales</button>
+                <button type="button" data-preset="hr recruiter" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">HR</button>
+                <button type="button" data-preset="accountant" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Accountant</button>
+                <button type="button" data-preset="digital marketing" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Marketing</button>
+                <button type="button" data-preset="graphic designer" class="preset-btn text-xs font-medium px-2.5 py-1 rounded-full border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Designer</button>
               </div>
             </div>
           </div>
 
-          <!-- Platform Launchers Strip -->
+          <!-- Platform In-App Multi-Select Filters (Only 4 Platforms) -->
           <div class="space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-sm font-bold flex items-center gap-2">
-                <i data-lucide="globe" class="w-4 h-4 text-indigo-500"></i>
-                1-Click Platform Deep Search (Live Filters)
+                <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-500"></i>
+                Select Platforms to Show (Multiple Select Allowed)
               </h3>
-              <span class="text-[11px] jd-muted">No scraping · Safe direct URLs</span>
+              <button type="button" id="btn-select-all-platforms" class="text-[11px] font-bold px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Select All 4</button>
             </div>
-            <div id="platform-launchers" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-5 gap-2.5"></div>
-            <p class="text-[11px] jd-muted">
-              Tip: Corporate API feeds rarely expose recruiter phone numbers. Phone/WhatsApp wale live posts ke liye <strong>LinkedIn +91 / WA</strong> ya <strong>Direct HR Phone</strong> kholo, phir post ko <strong>Paste JD</strong> mein paste karo — number extract hokar WhatsApp Queue mein chala jayega.
-            </p>
+            <div id="platform-launchers" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+            <div id="live-key-notice" class="hidden"></div>
           </div>
 
           <!-- Feed Source Status + Filters -->
@@ -186,7 +187,7 @@
                 <option value="email">Only Email</option>
                 <option value="any">Has Email or Phone</option>
               </select>
-              <select id="filter-source" aria-label="Filter by source" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+              <select id="filter-source" aria-label="Filter by source" class="hidden jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
                 <option value="all">All Sources</option>
               </select>
               <select id="sort-jobs" aria-label="Sort jobs" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
@@ -195,6 +196,9 @@
               </select>
             </div>
           </div>
+
+          <!-- Active In-App Platform Filter Banner -->
+          <div id="platform-filter-banner" class="hidden"></div>
 
           <!-- Results Grid -->
           <div id="discover-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
@@ -284,7 +288,7 @@
 
         <!-- TAB 4: AI ASSISTANT (FULL VIEW) -->
         <section id="tab-assistant" class="hidden jd-fade-in">
-          <div class="jd-card overflow-hidden flex flex-col" style="height: calc(100vh - 10.5rem); min-height: 520px;">
+          <div class="jd-card jd-assistant-shell overflow-hidden flex flex-col">
             <div class="px-4 sm:px-5 py-3.5 border-b flex items-center justify-between gap-3" style="border-color: var(--jd-border)">
               <div class="flex items-center gap-3 min-w-0">
                 <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white shrink-0">
@@ -631,64 +635,88 @@
     </button>
   </div>
 
-  <!-- Live Talking Voice Assistant HUD -->
-  <div id="voice-live-modal" class="hidden fixed inset-0 z-[55] bg-slate-950/75 backdrop-blur-md p-4 flex items-center justify-center">
-    <div class="w-full max-w-md rounded-3xl jd-surface border shadow-2xl p-6 text-center space-y-5 relative overflow-hidden">
-      <div class="flex items-center justify-between gap-2">
-        <div class="inline-flex items-center gap-2 text-xs font-bold">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 jd-pulse-dot"></span>
-          <span>Live Talking Assistant</span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button id="btn-voice-lang" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">HI / EN</button>
-          <button id="btn-voice-close" type="button" aria-label="Close voice assistant" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
-            <i data-lucide="x" class="w-4 h-4"></i>
-          </button>
-        </div>
+  <!-- Live Talking Voice Assistant (Gemini-style Non-Blocking Draggable Corner Widget) -->
+  <div id="voice-live-modal" class="hidden fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-[55] w-[320px] max-w-[calc(100vw-2rem)] rounded-3xl jd-surface border shadow-2xl shadow-slate-950/25 dark:shadow-black/60 ring-1 ring-indigo-500/20 overflow-hidden" style="border-color: var(--jd-border)">
+    <div id="voice-drag-handle" title="Drag to move anywhere" class="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 jd-surface-2 cursor-grab active:cursor-grabbing touch-none select-none" style="border-color: var(--jd-border)">
+      <div class="inline-flex items-center gap-1.5 text-[11px] font-bold min-w-0">
+        <i data-lucide="grip-horizontal" class="w-3.5 h-3.5 jd-muted shrink-0"></i>
+        <span class="w-2 h-2 rounded-full bg-emerald-500 jd-pulse-dot shrink-0"></span>
+        <span class="truncate">Live Voice</span>
       </div>
-
-      <!-- Animated Voice Orb (click to interrupt or toggle listen) -->
-      <div class="flex flex-col items-center justify-center py-4">
-        <button id="voice-orb" type="button" aria-label="Tap to speak or interrupt"
-          class="jd-voice-orb jd-orb-idle w-28 h-28 rounded-full flex items-center justify-center text-white shadow-2xl transition active:scale-95 focus:outline-none">
-          <i id="voice-orb-icon" data-lucide="mic" class="w-10 h-10"></i>
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="btn-voice-lang" type="button" class="text-[10px] font-bold px-2 py-0.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">HI / EN</button>
+        <button id="btn-voice-min" type="button" aria-label="Minimize voice widget" title="Minimize to orb" class="p-1 rounded-lg jd-muted hover:text-indigo-500 hover:bg-indigo-500/10 transition">
+          <i data-lucide="minus" class="w-3.5 h-3.5"></i>
         </button>
-        <div id="voice-state-label" class="mt-4 text-sm font-extrabold tracking-tight">Ready</div>
-        <div id="voice-state-hint" class="text-[11px] jd-muted mt-0.5">Tap orb or start speaking in Hindi / English</div>
+        <button id="btn-voice-close" type="button" aria-label="Close voice assistant" title="End voice call" class="p-1 rounded-lg jd-muted hover:text-rose-500 hover:bg-rose-500/10 transition">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="p-3.5 space-y-3">
+      <!-- Compact Orb + Live Status -->
+      <div class="flex items-center gap-3.5">
+        <button id="voice-orb" type="button" aria-label="Tap to speak or interrupt"
+          class="jd-voice-orb jd-orb-idle w-20 h-20 rounded-full flex items-center justify-center text-white shadow-xl transition active:scale-95 focus:outline-none shrink-0">
+          <i id="voice-orb-icon" data-lucide="mic" class="w-7 h-7"></i>
+        </button>
+        <div class="min-w-0 text-left space-y-0.5">
+          <div id="voice-state-label" class="text-sm font-extrabold tracking-tight truncate">Ready</div>
+          <div id="voice-state-hint" class="text-[11px] jd-muted leading-snug line-clamp-2">Tap orb or speak in Hindi / English</div>
+          <div class="text-[10px] text-indigo-500 dark:text-indigo-400 font-semibold pt-0.5">Drag top bar to move</div>
+        </div>
       </div>
 
-      <!-- Live Captions -->
-      <div class="space-y-2 text-left">
-        <div class="p-3 rounded-2xl jd-surface-2 border min-h-[48px]" style="border-color: var(--jd-border)">
-          <div class="text-[10px] uppercase tracking-wider font-bold jd-muted mb-0.5">You said</div>
-          <div id="voice-user-caption" class="text-xs font-semibold leading-relaxed jd-muted">Listening for your voice...</div>
+      <!-- Compact Live Captions -->
+      <div class="space-y-1.5 text-left">
+        <div class="px-2.5 py-2 rounded-xl jd-surface-2 border min-h-[38px] max-h-16 overflow-y-auto jd-scrollbar" style="border-color: var(--jd-border)">
+          <div class="text-[9px] uppercase tracking-wider font-bold jd-muted">You said</div>
+          <div id="voice-user-caption" class="text-[11px] font-semibold leading-snug jd-muted">Listening for your voice...</div>
         </div>
-        <div class="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800/60 min-h-[58px] max-h-32 overflow-y-auto jd-scrollbar">
-          <div class="text-[10px] uppercase tracking-wider font-bold text-indigo-600 dark:text-indigo-300 mb-0.5">Assistant</div>
-          <div id="voice-ai-caption" class="text-xs leading-relaxed">Bolo: "Remote Python jobs dhundo", "Tracker kholo", "WhatsApp queue", ya "Best job apply karo".</div>
+        <div class="px-2.5 py-2 rounded-xl bg-indigo-50/75 dark:bg-indigo-950/45 border border-indigo-200/70 dark:border-indigo-800/60 min-h-[42px] max-h-24 overflow-y-auto jd-scrollbar">
+          <div class="text-[9px] uppercase tracking-wider font-bold text-indigo-600 dark:text-indigo-300">Assistant</div>
+          <div id="voice-ai-caption" class="text-[11px] leading-snug">Bolo: "LinkedIn jobs dikhao", "Tracker kholo", ya "Python jobs dhundo".</div>
         </div>
       </div>
 
-      <!-- Voice Command Quick Chips -->
-      <div class="flex flex-wrap justify-center gap-1.5">
-        <button type="button" data-voice-cmd="Python fresher jobs dhundo" class="voice-cmd-chip text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"Jobs dhundo"</button>
-        <button type="button" data-voice-cmd="WhatsApp queue dikhao" class="voice-cmd-chip text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-emerald-400 transition" style="border-color: var(--jd-border)">"WhatsApp queue"</button>
-        <button type="button" data-voice-cmd="Tracker kholo" class="voice-cmd-chip text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"Tracker kholo"</button>
-        <button type="button" data-voice-cmd="Best job apply karo" class="voice-cmd-chip text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"Best job apply"</button>
+      <!-- Quick Voice Command Chips -->
+      <div class="flex flex-wrap gap-1">
+        <button type="button" data-voice-cmd="Python fresher jobs dhundo" class="voice-cmd-chip text-[10px] font-semibold px-2 py-0.5 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"Jobs dhundo"</button>
+        <button type="button" data-voice-cmd="LinkedIn jobs dikhao" class="voice-cmd-chip text-[10px] font-semibold px-2 py-0.5 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"LinkedIn"</button>
+        <button type="button" data-voice-cmd="WhatsApp queue dikhao" class="voice-cmd-chip text-[10px] font-semibold px-2 py-0.5 rounded-full border jd-surface-2 hover:border-emerald-400 transition" style="border-color: var(--jd-border)">"WA queue"</button>
+        <button type="button" data-voice-cmd="Tracker kholo" class="voice-cmd-chip text-[10px] font-semibold px-2 py-0.5 rounded-full border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">"Tracker"</button>
       </div>
 
       <!-- Controls -->
-      <div class="flex items-center justify-center gap-2.5 pt-1">
-        <button id="btn-voice-mute" type="button" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-bold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
-          <i data-lucide="mic-off" class="w-4 h-4"></i>
+      <div class="flex items-center gap-2 pt-0.5">
+        <button id="btn-voice-mute" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-[11px] font-bold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+          <i data-lucide="mic-off" class="w-3.5 h-3.5"></i>
           <span>Pause Mic</span>
         </button>
-        <button id="btn-voice-stop" type="button" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-lg shadow-rose-600/25">
-          <i data-lucide="phone-off" class="w-4 h-4"></i>
+        <button id="btn-voice-stop" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition shadow-md shadow-rose-600/25">
+          <i data-lucide="phone-off" class="w-3.5 h-3.5"></i>
           <span>End Call</span>
         </button>
       </div>
     </div>
+  </div>
+
+  <!-- Minimized Draggable Live Voice Orb Pill -->
+  <div id="voice-mini-pill" title="Drag to move · Click expand to open" class="hidden fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-[55] flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-full jd-surface border shadow-2xl shadow-indigo-500/25 ring-1 ring-indigo-500/25 cursor-grab active:cursor-grabbing touch-none select-none" style="border-color: var(--jd-border)">
+    <button id="voice-mini-orb" type="button" aria-label="Expand live voice assistant" class="jd-voice-orb jd-orb-idle w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 focus:outline-none">
+      <i id="voice-mini-icon" data-lucide="mic" class="w-4 h-4"></i>
+    </button>
+    <div class="min-w-0 max-w-[120px] pr-0.5">
+      <div id="voice-mini-label" class="text-[11px] font-bold truncate leading-tight">Live Voice</div>
+      <div class="text-[9px] jd-muted truncate leading-tight">Drag to move</div>
+    </div>
+    <button id="btn-voice-expand" type="button" aria-label="Expand voice widget" class="p-1 rounded-full jd-muted hover:text-indigo-500 hover:bg-indigo-500/10 transition shrink-0">
+      <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+    </button>
+    <button id="btn-voice-mini-close" type="button" aria-label="End voice call" class="p-1 rounded-full jd-muted hover:text-rose-500 hover:bg-rose-500/10 transition shrink-0">
+      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+    </button>
   </div>
 
   <!-- Toast Stack -->

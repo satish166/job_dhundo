@@ -1,10 +1,26 @@
 /* global lucide */
 (() => {
+  const CORE_PLATFORMS = ['linkedin', 'indeed', 'naukri', 'glassdoor'];
+
+  function loadSavedPlatformSelection() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('jd_selected_platforms') || 'null');
+      if (Array.isArray(parsed)) {
+        return parsed.filter((k) => CORE_PLATFORMS.includes(k));
+      }
+    } catch (_) {}
+    return [...CORE_PLATFORMS];
+  }
+
   const state = {
     activeTab: 'discover',
     status: {},
     profile: {},
     discovered: [],
+    lastRenderedJobs: [],
+    lastQuery: '',
+    liveKeysConfigured: false,
+    selectedPlatforms: loadSavedPlatformSelection(),
     launchers: [],
     sources: [],
     tracked: [],
@@ -287,81 +303,224 @@
   // --- Discover ---
   async function searchJobs(e) {
     if (e) e.preventDefault();
-    const q = document.getElementById('search-query').value.trim() || 'python data science';
-    const location = document.getElementById('search-location').value.trim() || 'India';
-    const fresher = document.getElementById('search-fresher').checked ? '1' : '0';
+    const q = (document.getElementById('search-query')?.value || '').trim();
+    const location = (document.getElementById('search-location')?.value || '').trim() || 'India';
+    const fresher = document.getElementById('search-fresher')?.checked ? '1' : '0';
+    state.lastQuery = q;
     const btn = document.getElementById('btn-search-submit');
     btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Fetching...</span>';
+    btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Searching...</span>';
     refreshIcons();
 
     const grid = document.getElementById('discover-grid');
-    grid.innerHTML = Array.from({ length: 6 }).map(() => `
+    grid.innerHTML = Array.from({ length: 4 }).map(() => `
       <div class="jd-card p-5 space-y-3 animate-pulse">
         <div class="h-4 w-2/3 bg-slate-200 dark:bg-slate-700 rounded"></div>
         <div class="h-3 w-1/2 bg-slate-200 dark:bg-slate-700 rounded"></div>
         <div class="h-12 w-full bg-slate-100 dark:bg-slate-800 rounded"></div>
-        <div class="h-8 w-full bg-slate-200 dark:bg-slate-700 rounded"></div>
       </div>
     `).join('');
 
     try {
-      const data = await api(`/api/jobs/search/?q=${encodeURIComponent(q)}&location=${encodeURIComponent(location)}&fresher=${fresher}`);
+      const pList = (state.selectedPlatforms.length ? state.selectedPlatforms : CORE_PLATFORMS).join(',');
+      const data = await api(`/api/jobs/search/?q=${encodeURIComponent(q)}&location=${encodeURIComponent(location)}&fresher=${fresher}&platforms=${encodeURIComponent(pList)}`);
       state.discovered = data.jobs || [];
       state.launchers = data.launchers || [];
       state.sources = data.sources || [];
+      state.liveKeysConfigured = Boolean(data.liveKeysConfigured);
       renderLaunchers();
       renderSourceFilters();
       renderDiscovered();
-      toast(`Fetched ${state.discovered.length} live openings across platforms!`, 'success');
+      const shownCount = state.lastRenderedJobs.length;
+      if (state.liveKeysConfigured) {
+        toast(`Showing ${shownCount} jobs from selected platforms!`, 'success');
+      } else {
+        toast(`${shownCount} saved matching jobs dikh rahi hain (live auto-fetch ke liye SerpApi / JSearch key lagao).`, 'info');
+      }
     } catch (err) {
       grid.innerHTML = `<div class="col-span-full jd-card p-8 text-center text-sm text-rose-500">${esc(err.message)}</div>`;
       toast(err.message, 'error');
     } finally {
       btn.disabled = false;
-      btn.innerHTML = '<i data-lucide="search" class="w-4 h-4"></i><span>Fetch Jobs</span>';
+      btn.innerHTML = '<i data-lucide="search" class="w-4 h-4"></i><span>Search Jobs</span>';
       refreshIcons();
     }
   }
 
+  function platformKeyFromName(name) {
+    const lower = String(name || '').toLowerCase();
+    for (const key of CORE_PLATFORMS) {
+      if (lower.includes(key)) return key;
+    }
+    return '';
+  }
+
+  function jobPlatformKey(job) {
+    const src = String(job?.source || '').toLowerCase();
+    const url = String(job?.apply_url || '').toLowerCase();
+    if (src.includes('linkedin') || url.includes('linkedin.com')) return 'linkedin';
+    if (src.includes('indeed') || url.includes('indeed.')) return 'indeed';
+    if (src.includes('naukri') || url.includes('naukri.com')) return 'naukri';
+    if (src.includes('glassdoor') || url.includes('glassdoor.')) return 'glassdoor';
+    return '';
+  }
+
+  function normalizeTrackedAsJob(t) {
+    return {
+      ...t,
+      job_location: t.job_location || 'India',
+      posted_at: t.posted_at || t.updated_at || t.created_at || '',
+      posted_label: t.posted_at ? (t.posted_label || 'Posted') : 'Saved',
+      score: Number(t.score || 0),
+      description: t.description || t.reason || 'Saved in your Job Dhundo tracker.',
+      tags: Array.isArray(t.tags) ? t.tags : [],
+      matchedSkills: Array.isArray(t.matchedSkills) ? t.matchedSkills : [],
+      scamFlags: Array.isArray(t.scamFlags) ? t.scamFlags : [],
+      _fromTracker: true,
+    };
+  }
+
+  function matchesQueryText(job, rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q || q === 'jobs' || q === 'all') return true;
+    const tokens = q.split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
+    if (!tokens.length) return true;
+    const hay = `${job.title || ''} ${job.company || ''} ${job.job_location || ''} ${job.description || ''} ${job.reason || ''} ${(job.tags || []).join(' ')}`.toLowerCase();
+    return tokens.some((t) => hay.includes(t));
+  }
+
+  function getCombinedJobPool() {
+    const byKey = new Map();
+    for (const j of state.discovered) {
+      if (!j?.dedupe_key) continue;
+      if (!jobPlatformKey(j)) continue;
+      byKey.set(j.dedupe_key.toLowerCase(), j);
+    }
+    for (const t of state.tracked) {
+      if (!t?.dedupe_key) continue;
+      if (!jobPlatformKey(t)) continue;
+      const k = t.dedupe_key.toLowerCase();
+      if (!byKey.has(k) && matchesQueryText(t, state.lastQuery)) {
+        byKey.set(k, normalizeTrackedAsJob(t));
+      }
+    }
+    return Array.from(byKey.values());
+  }
+
+  function getPlatformCount(key) {
+    if (!key) return 0;
+    return getCombinedJobPool().filter((j) => jobPlatformKey(j) === key).length;
+  }
+
+  function saveSelectedPlatforms(list) {
+    state.selectedPlatforms = list.filter((k) => CORE_PLATFORMS.includes(k));
+    try {
+      localStorage.setItem('jd_selected_platforms', JSON.stringify(state.selectedPlatforms));
+    } catch (_) {}
+  }
+
+  function togglePlatformSelection(key) {
+    if (!CORE_PLATFORMS.includes(key)) return;
+    const next = state.selectedPlatforms.includes(key)
+      ? state.selectedPlatforms.filter((k) => k !== key)
+      : [...state.selectedPlatforms, key];
+    saveSelectedPlatforms(next);
+    renderLaunchers();
+    renderDiscovered();
+  }
+
+  function setSelectedPlatforms(list, opts = {}) {
+    saveSelectedPlatforms(list);
+    renderLaunchers();
+    renderDiscovered();
+    if (opts.scroll) {
+      const anchor = document.getElementById('platform-filter-banner') || document.getElementById('discover-grid');
+      anchor?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
   function renderLaunchers() {
-    document.getElementById('platform-launchers').innerHTML = state.launchers.map((l) => `
-      <a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer" class="jd-card p-3 flex flex-col justify-between gap-2 group">
-        <div class="flex items-center justify-between gap-1">
-          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
-          <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 jd-muted group-hover:text-indigo-500 transition"></i>
-        </div>
-        <div>
-          <div class="font-bold text-xs leading-tight">${esc(l.name)}</div>
-          <div class="text-[10px] jd-muted mt-0.5 truncate">${esc(l.badge)}</div>
-        </div>
-      </a>
-    `).join('');
+    const container = document.getElementById('platform-launchers');
+    if (!container) return;
+    const fallbackLaunchers = [
+      { key: 'linkedin', name: 'LinkedIn', color: '#0A66C2' },
+      { key: 'indeed', name: 'Indeed', color: '#2164F3' },
+      { key: 'naukri', name: 'Naukri', color: '#275DF5' },
+      { key: 'glassdoor', name: 'Glassdoor', color: '#0CAA41' },
+    ];
+    const items = CORE_PLATFORMS.map((k) => {
+      const match = state.launchers.find((l) => (l.key || platformKeyFromName(l.name)) === k);
+      const fb = fallbackLaunchers.find((f) => f.key === k);
+      return match ? { ...match, key: k } : fb;
+    });
+
+    container.innerHTML = items.map((l) => {
+      const isSelected = state.selectedPlatforms.includes(l.key);
+      const cnt = getPlatformCount(l.key);
+      return `
+        <button type="button" data-platform-key="${esc(l.key)}" aria-pressed="${isSelected ? 'true' : 'false'}"
+          class="jd-card text-left p-3.5 flex flex-col justify-between gap-2 transition ${isSelected ? 'ring-2 ring-indigo-500 border-indigo-500 bg-indigo-50/75 dark:bg-indigo-950/50' : 'opacity-65 hover:opacity-100 hover:border-indigo-400'}">
+          <div class="flex items-center justify-between gap-1.5 w-full">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-4 h-4 rounded-md border flex items-center justify-center text-[10px] font-bold ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600 text-transparent'}">✓</span>
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
+            </span>
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${cnt > 0 ? 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300' : 'jd-surface-2 jd-muted'}">${cnt} jobs</span>
+          </div>
+          <div>
+            <div class="font-bold text-sm leading-tight">${esc(l.name)}</div>
+            <div class="text-[10px] jd-muted mt-0.5">${isSelected ? 'Showing in results' : 'Hidden (click to show)'}</div>
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    container.querySelectorAll('[data-platform-key]').forEach((btn) => {
+      btn.addEventListener('click', () => togglePlatformSelection(btn.dataset.platformKey));
+    });
+
+    const allBtn = document.getElementById('btn-select-all-platforms');
+    if (allBtn) {
+      const allOn = state.selectedPlatforms.length === CORE_PLATFORMS.length;
+      allBtn.textContent = allOn ? 'All 4 Selected ✓' : 'Select All 4';
+    }
+
+    const noticeEl = document.getElementById('live-key-notice');
+    if (noticeEl) {
+      if (!state.liveKeysConfigured) {
+        noticeEl.className = 'jd-card px-3.5 py-2.5 border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/35 text-[11px] flex flex-wrap items-center justify-between gap-2';
+        noticeEl.innerHTML = `
+          <span>
+            <strong>Live Auto-Fetch Setup Pending:</strong> Abhi sirf aapki saved LinkedIn/Indeed jobs dikh rahi hain. <strong>Kisi bhi job</strong> (Python, Sales, HR, Accountant, Design...) ki LIVE LinkedIn, Indeed, Naukri &amp; Glassdoor jobs ke liye Vercel Env Vars mein free <code class="font-mono">SERPAPI_API_KEY</code> (ya <code class="font-mono">RAPIDAPI_JSEARCH_KEY</code>) add karni hogi — hum directly scrape nahi karte.
+          </span>
+          <button type="button" id="btn-notice-paste" class="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition">Paste Job Post</button>
+        `;
+        document.getElementById('btn-notice-paste')?.addEventListener('click', () => openAddModal({ source: 'LinkedIn' }));
+      } else {
+        noticeEl.className = 'hidden';
+        noticeEl.innerHTML = '';
+      }
+    }
+    refreshIcons();
   }
 
   function renderSourceFilters() {
     const badges = document.getElementById('source-badges');
+    if (!badges) return;
     badges.innerHTML = state.sources.map((s) => {
       if (s.status === 'ok') {
         return `<span class="jd-pill bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50">${esc(s.name)}: ${s.count}</span>`;
       }
       if (s.status === 'optional_unconfigured') {
-        return `<span class="jd-pill jd-surface-2 border jd-muted" style="border-color: var(--jd-border)">${esc(s.name)} (Optional)</span>`;
+        return `<span class="jd-pill jd-surface-2 border jd-muted" style="border-color: var(--jd-border)">${esc(s.name)}: Key needed</span>`;
       }
       return `<span class="jd-pill bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300">${esc(s.name)} offline</span>`;
     }).join('');
-
-    const sel = document.getElementById('filter-source');
-    const prev = sel.value;
-    const unique = Array.from(new Set(state.discovered.map((j) => j.source))).sort();
-    sel.innerHTML = '<option value="all">All Sources</option>' + unique.map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('');
-    if (unique.includes(prev)) sel.value = prev;
   }
 
   function parsePostedMs(raw) {
     const s = String(raw || '').trim();
     if (!s) return 0;
-    // Treat naive ISO timestamps (e.g. Remotive "2026-12-18T17:17:18") as UTC
     const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s);
     const normalized = /^\d{4}-\d{2}-\d{2}T/.test(s) && !hasTz ? `${s}Z` : s;
     const ms = Date.parse(normalized);
@@ -370,7 +529,10 @@
 
   function formatPostedIst(raw, label = 'Posted') {
     const ms = parsePostedMs(raw);
-    if (!ms) return 'Upload time not provided';
+    if (!ms) {
+      const s = String(raw || '').trim();
+      return s ? `${label} ${s}` : 'Upload time not provided';
+    }
     const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
     let ago = '';
     if (diffSec < 60) ago = 'just now';
@@ -393,12 +555,14 @@
 
   function renderDiscovered() {
     const contactFilter = document.getElementById('filter-contact')?.value || 'all';
-    const src = document.getElementById('filter-source').value;
     const sortBy = document.getElementById('sort-jobs').value;
     const trackedMap = new Map(state.tracked.map((t) => [t.dedupe_key.toLowerCase(), t]));
+    const selected = state.selectedPlatforms;
+    const niceName = { linkedin: 'LinkedIn', indeed: 'Indeed', naukri: 'Naukri', glassdoor: 'Glassdoor' };
 
-    let list = [...state.discovered];
-    if (src !== 'all') list = list.filter((j) => j.source === src);
+    let list = selected.length
+      ? getCombinedJobPool().filter((j) => selected.includes(jobPlatformKey(j)))
+      : [];
     if (contactFilter === 'phone') list = list.filter((j) => Boolean(j.apply_phone));
     else if (contactFilter === 'email') list = list.filter((j) => Boolean(j.apply_email));
     else if (contactFilter === 'any') list = list.filter((j) => Boolean(j.apply_email || j.apply_phone));
@@ -407,16 +571,59 @@
     } else {
       list.sort((a, b) => (b.score - a.score) || (parsePostedMs(b.posted_at) - parsePostedMs(a.posted_at)));
     }
+    state.lastRenderedJobs = list;
+
+    const banner = document.getElementById('platform-filter-banner');
+    if (banner) {
+      const selLabels = selected.map((k) => niceName[k]).join(', ');
+      banner.className = 'jd-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-indigo-400/50 bg-indigo-50/60 dark:bg-indigo-950/35';
+      banner.innerHTML = `
+        <div class="text-xs font-semibold min-w-0">
+          ${selected.length
+            ? `Showing <strong>${list.length}</strong> job(s) from <strong>${esc(selLabels)}</strong>${state.lastQuery ? ` for “${esc(state.lastQuery)}”` : ''}`
+            : 'Koi platform selected nahi hai — upar se LinkedIn, Indeed, Naukri ya Glassdoor select karo.'}
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          ${state.lastQuery ? `<button type="button" id="btn-clear-search-q" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Clear search</button>` : ''}
+          ${selected.length < CORE_PLATFORMS.length ? `<button type="button" id="btn-banner-all4" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition">Show All 4</button>` : ''}
+        </div>
+      `;
+      document.getElementById('btn-banner-all4')?.addEventListener('click', () => setSelectedPlatforms([...CORE_PLATFORMS]));
+      document.getElementById('btn-clear-search-q')?.addEventListener('click', () => {
+        const inp = document.getElementById('search-query');
+        if (inp) inp.value = '';
+        searchJobs();
+      });
+    }
 
     const grid = document.getElementById('discover-grid');
     if (!list.length) {
-      const phoneTip = contactFilter === 'phone'
-        ? 'Corporate remote APIs rarely publish mobile numbers. Use the green "LinkedIn +91 / WA" or "Direct HR Phone" buttons above, then paste the post in "Paste JD".'
-        : 'Try resetting the contact/source filter or using the 1-click platform launchers above.';
-      grid.innerHTML = `<div class="col-span-full jd-card p-10 text-center space-y-2">
-        <div class="font-bold">No matching jobs found with current filters</div>
-        <p class="text-xs jd-muted">${esc(phoneTip)}</p>
+      const title = !selected.length
+        ? 'Koi platform select nahi hai'
+        : state.lastQuery
+          ? `“${state.lastQuery}” ke liye selected platforms par koi job nahi mili`
+          : 'Selected platforms par abhi koi job nahi hai';
+      const detail = !selected.length
+        ? 'Upar se kam se kam ek platform (LinkedIn, Indeed, Naukri, Glassdoor) select karo.'
+        : !state.liveKeysConfigured
+          ? 'Live auto-fetch ke liye free SERPAPI_API_KEY (LinkedIn + Indeed + Naukri + Glassdoor) ya RAPIDAPI_JSEARCH_KEY Vercel Env Vars mein add karo — ya koi bhi job post Paste JD se add kar lo.'
+          : 'Alag keyword try karo, location broad rakho (India / Remote), ya baaki platforms select karo.';
+      grid.innerHTML = `<div class="col-span-full jd-card p-10 text-center space-y-3">
+        <div class="font-bold">${esc(title)}</div>
+        <p class="text-xs jd-muted max-w-xl mx-auto">${esc(detail)}</p>
+        <div class="flex flex-wrap justify-center gap-2 pt-1">
+          ${!selected.length ? `<button type="button" id="btn-empty-select-all" class="jd-btn-primary text-xs px-3.5 py-2 rounded-xl">Select All 4 Platforms</button>` : `<button type="button" id="btn-empty-paste-jd" class="jd-btn-primary text-xs px-3.5 py-2 rounded-xl">Paste Job Post</button>`}
+          ${state.lastQuery ? `<button type="button" id="btn-empty-clear-q" class="text-xs font-semibold px-3.5 py-2 rounded-xl border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Show all saved jobs</button>` : ''}
+        </div>
       </div>`;
+      document.getElementById('btn-empty-select-all')?.addEventListener('click', () => setSelectedPlatforms([...CORE_PLATFORMS]));
+      document.getElementById('btn-empty-paste-jd')?.addEventListener('click', () => openAddModal({ source: niceName[selected[0]] || 'LinkedIn' }));
+      document.getElementById('btn-empty-clear-q')?.addEventListener('click', () => {
+        const inp = document.getElementById('search-query');
+        if (inp) inp.value = '';
+        searchJobs();
+      });
+      refreshIcons();
       return;
     }
 
@@ -500,20 +707,20 @@
 
     grid.querySelectorAll('[data-action="mail"]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const job = state.discovered.find((x) => x.dedupe_key === btn.dataset.key);
+        const job = state.lastRenderedJobs.find((x) => x.dedupe_key === btn.dataset.key);
         if (job) openApplyModal(job);
       });
     });
     grid.querySelectorAll('[data-action="save"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const job = state.discovered.find((x) => x.dedupe_key === btn.dataset.key);
+        const job = state.lastRenderedJobs.find((x) => x.dedupe_key === btn.dataset.key);
         if (!job) return;
         await saveJob(job, 'saved');
       });
     });
     grid.querySelectorAll('[data-action="wa-click"]').forEach((link) => {
       link.addEventListener('click', async () => {
-        const job = state.discovered.find((x) => x.dedupe_key === link.dataset.key);
+        const job = state.lastRenderedJobs.find((x) => x.dedupe_key === link.dataset.key);
         if (job) await saveJob(job, 'saved');
       });
     });
@@ -530,7 +737,8 @@
       document.getElementById('nav-tracker-count').textContent = state.counts.total || 0;
       document.getElementById('nav-wa-count').textContent = state.counts.withPhone || 0;
       renderTracker();
-      if (state.discovered.length) renderDiscovered();
+      renderLaunchers();
+      renderDiscovered();
       if (syncRemote) {
         if (data.synced) toast('Synced live with n8n job_hunt_log!', 'success');
         else if (data.syncError) toast(`n8n sync error: ${data.syncError}`, 'warn');
@@ -973,6 +1181,7 @@
   // --- Live Talking Voice Assistant (Hands-Free 2-Way Voice + Command Execution) ---
   const voice = {
     active: false,
+    minimized: false,
     muted: false,
     busy: false,
     mode: 'idle', // idle | listening | thinking | speaking
@@ -981,6 +1190,104 @@
     restartTimer: null,
     speakGuardTimer: null,
   };
+
+  function getVoiceActiveEl() {
+    return document.getElementById(voice.minimized ? 'voice-mini-pill' : 'voice-live-modal');
+  }
+
+  function applyVoicePos(el, pos) {
+    if (!el || !pos || !Number.isFinite(pos.left) || !Number.isFinite(pos.top)) return;
+    const rect = el.getBoundingClientRect();
+    const w = rect.width || (voice.minimized ? 190 : 320);
+    const h = rect.height || (voice.minimized ? 52 : 340);
+    const pad = 8;
+    const left = Math.max(pad, Math.min(window.innerWidth - w - pad, Math.round(pos.left)));
+    const top = Math.max(pad, Math.min(window.innerHeight - h - pad, Math.round(pos.top)));
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+  }
+
+  function restoreVoicePos(el) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('jd_voice_pos') || 'null');
+      if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+        applyVoicePos(el, saved);
+      }
+    } catch (_) {}
+  }
+
+  function saveVoicePos(el) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    try {
+      localStorage.setItem('jd_voice_pos', JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) }));
+    } catch (_) {}
+  }
+
+  function toggleVoiceMinimize(min) {
+    const card = document.getElementById('voice-live-modal');
+    const pill = document.getElementById('voice-mini-pill');
+    if (!card || !pill) return;
+    const prevEl = voice.minimized ? pill : card;
+    const prevRect = prevEl.getBoundingClientRect();
+    voice.minimized = Boolean(min);
+    card.classList.toggle('hidden', voice.minimized || !voice.active);
+    pill.classList.toggle('hidden', !voice.minimized || !voice.active);
+    const nextEl = voice.minimized ? pill : card;
+    if (voice.active) {
+      if (prevRect.width > 0 && prevEl.style.left) {
+        applyVoicePos(nextEl, { left: prevRect.left, top: prevRect.top });
+      } else {
+        restoreVoicePos(nextEl);
+      }
+    }
+    refreshIcons();
+  }
+
+  function bindVoiceDrag(container, handle) {
+    if (!container || !handle) return;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let originLeft = 0;
+    let originTop = 0;
+    let moved = false;
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (e.target.closest('button, a, input, select')) return;
+      const rect = container.getBoundingClientRect();
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      originLeft = rect.left;
+      originTop = rect.top;
+      container.classList.add('jd-voice-dragging');
+      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      moved = true;
+      applyVoicePos(container, { left: originLeft + dx, top: originTop + dy });
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      container.classList.remove('jd-voice-dragging');
+      try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (moved) saveVoicePos(container);
+    };
+    handle.addEventListener('pointerup', endDrag);
+    handle.addEventListener('pointercancel', endDrag);
+  }
 
   function getSpeechRecCtor() {
     return window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -1059,14 +1366,24 @@
     const icon = document.getElementById('voice-orb-icon');
     const labelEl = document.getElementById('voice-state-label');
     const hintEl = document.getElementById('voice-state-hint');
-    if (orb) orb.className = `jd-voice-orb jd-orb-${mode} w-28 h-28 rounded-full flex items-center justify-center text-white shadow-2xl transition active:scale-95 focus:outline-none`;
+    const miniOrb = document.getElementById('voice-mini-orb');
+    const miniIcon = document.getElementById('voice-mini-icon');
+    const miniLabel = document.getElementById('voice-mini-label');
+    const iconName = mode === 'listening' ? 'mic' : mode === 'thinking' ? 'loader-2' : mode === 'speaking' ? 'volume-2' : 'mic-off';
+    const textLabel = label || (mode === 'listening' ? 'Sun raha hoon...' : mode === 'thinking' ? 'Kaam kar raha hoon...' : mode === 'speaking' ? 'Bol raha hoon...' : 'Paused');
+    if (orb) orb.className = `jd-voice-orb jd-orb-${mode} w-20 h-20 rounded-full flex items-center justify-center text-white shadow-xl transition active:scale-95 focus:outline-none shrink-0`;
     if (icon) {
-      const iconName = mode === 'listening' ? 'mic' : mode === 'thinking' ? 'loader-2' : mode === 'speaking' ? 'volume-2' : 'mic-off';
       icon.setAttribute('data-lucide', iconName);
       icon.classList.toggle('animate-spin', mode === 'thinking');
     }
-    if (labelEl) labelEl.textContent = label || (mode === 'listening' ? 'Sun raha hoon...' : mode === 'thinking' ? 'Kaam kar raha hoon...' : mode === 'speaking' ? 'Bol raha hoon...' : 'Paused');
-    if (hintEl) hintEl.textContent = hint || (mode === 'speaking' ? 'Beech mein bolne/rokne ke liye orb tap karo' : mode === 'listening' ? 'Hindi, Hinglish ya English mein command bolo' : 'Tap orb to resume');
+    if (miniOrb) miniOrb.className = `jd-voice-orb jd-orb-${mode} w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 focus:outline-none`;
+    if (miniIcon) {
+      miniIcon.setAttribute('data-lucide', iconName);
+      miniIcon.classList.toggle('animate-spin', mode === 'thinking');
+    }
+    if (miniLabel) miniLabel.textContent = textLabel;
+    if (labelEl) labelEl.textContent = textLabel;
+    if (hintEl) hintEl.textContent = hint || (mode === 'speaking' ? 'Rokne ke liye orb tap karo' : mode === 'listening' ? 'Hindi ya English mein command bolo' : 'Tap orb to resume');
     refreshIcons();
   }
 
@@ -1258,13 +1575,23 @@
       speakAndContinue(`Email wali ${cnt} jobs filter kar di hain.`);
       return;
     }
-    if (/\b(all contacts|filter hatao|saari jobs dikhao|reset filter)\b/.test(lower)) {
+    if (/\b(all contacts|filter hatao|saari jobs dikhao|reset filter|all 4|saare platforms|saari platforms)\b/.test(lower)) {
       const sel = document.getElementById('filter-contact');
-      const src = document.getElementById('filter-source');
       if (sel) sel.value = 'all';
-      if (src) src.value = 'all';
-      renderDiscovered();
-      speakAndContinue(`Saari ${state.discovered.length} jobs dikha raha hoon.`);
+      setSelectedPlatforms([...CORE_PLATFORMS]);
+      speakAndContinue(`Chaar main platforms — LinkedIn, Indeed, Naukri aur Glassdoor — sab select kar diye hain (${state.lastRenderedJobs.length} jobs).`);
+      return;
+    }
+    const voicePlatformMatch = lower.match(/\b(linkedin|indeed|naukri|glassdoor)\b/);
+    if (voicePlatformMatch && !/\b(post|whatsapp|paste)\b/.test(lower)) {
+      const pKey = voicePlatformMatch[1];
+      switchTab('discover');
+      setSelectedPlatforms([pKey], { scroll: true });
+      const cnt = getPlatformCount(pKey);
+      const label = pKey[0].toUpperCase() + pKey.slice(1);
+      speakAndContinue(cnt
+        ? `Sirf ${label} select kar diya hai. ${cnt} jobs dikh rahi hain.`
+        : `Abhi ${label} par koi saved ya live job nahi mili. Live auto-fetch ke liye SerpApi ya JSearch key add karo.`);
       return;
     }
     if (/\b(newest|latest jobs|nayi jobs|new jobs)\b/.test(lower) && !/\b(dhundo|search|find)\b/.test(lower)) {
@@ -1331,11 +1658,16 @@
 
   function startLiveVoice() {
     voice.active = true;
+    voice.minimized = false;
     voice.muted = false;
     voice.busy = false;
     const muteBtn = document.getElementById('btn-voice-mute');
-    if (muteBtn) muteBtn.innerHTML = '<i data-lucide="mic-off" class="w-4 h-4"></i><span>Pause Mic</span>';
-    document.getElementById('voice-live-modal')?.classList.remove('hidden');
+    if (muteBtn) muteBtn.innerHTML = '<i data-lucide="mic-off" class="w-3.5 h-3.5"></i><span>Pause Mic</span>';
+    const card = document.getElementById('voice-live-modal');
+    const pill = document.getElementById('voice-mini-pill');
+    pill?.classList.add('hidden');
+    card?.classList.remove('hidden');
+    if (card) restoreVoicePos(card);
     updateFabVisibility(false);
     refreshIcons();
     startVoiceListening();
@@ -1343,10 +1675,12 @@
 
   function stopLiveVoice() {
     voice.active = false;
+    voice.minimized = false;
     voice.busy = false;
     stopRecognition();
     stopSpeaking();
     document.getElementById('voice-live-modal')?.classList.add('hidden');
+    document.getElementById('voice-mini-pill')?.classList.add('hidden');
     setVoiceUi('idle', 'Ready', '');
     updateFabVisibility(!document.getElementById('assistant-drawer').classList.contains('translate-x-full'));
   }
@@ -1377,12 +1711,28 @@
     bindSingleShot('btn-voice-mic', 'assistant-input');
     bindSingleShot('btn-drawer-mic', 'drawer-input');
 
+    // Draggable Corner Widget & Minimized Orb Pill
+    bindVoiceDrag(document.getElementById('voice-live-modal'), document.getElementById('voice-drag-handle'));
+    bindVoiceDrag(document.getElementById('voice-mini-pill'), document.getElementById('voice-mini-pill'));
+    window.addEventListener('resize', () => {
+      if (!voice.active) return;
+      const activeEl = getVoiceActiveEl();
+      if (activeEl && activeEl.style.left) {
+        const r = activeEl.getBoundingClientRect();
+        applyVoicePos(activeEl, { left: r.left, top: r.top });
+      }
+    });
+
     // Live Talking Mode launchers & controls
     ['btn-fab-voice', 'btn-live-talk-tab', 'btn-live-talk-drawer'].forEach((id) => {
       document.getElementById(id)?.addEventListener('click', () => startLiveVoice());
     });
     document.getElementById('btn-voice-stop')?.addEventListener('click', stopLiveVoice);
     document.getElementById('btn-voice-close')?.addEventListener('click', stopLiveVoice);
+    document.getElementById('btn-voice-mini-close')?.addEventListener('click', stopLiveVoice);
+    document.getElementById('btn-voice-min')?.addEventListener('click', () => toggleVoiceMinimize(true));
+    document.getElementById('btn-voice-expand')?.addEventListener('click', () => toggleVoiceMinimize(false));
+    document.getElementById('voice-mini-orb')?.addEventListener('click', () => toggleVoiceMinimize(false));
     document.getElementById('btn-voice-lang')?.addEventListener('click', (e) => {
       voice.lang = voice.lang === 'hi-IN' ? 'en-IN' : 'hi-IN';
       e.currentTarget.textContent = voice.lang === 'hi-IN' ? 'HI / EN' : 'EN (IN)';
@@ -1394,10 +1744,10 @@
       if (voice.muted) {
         stopRecognition();
         stopSpeaking();
-        e.currentTarget.innerHTML = '<i data-lucide="mic" class="w-4 h-4"></i><span>Resume Mic</span>';
+        e.currentTarget.innerHTML = '<i data-lucide="mic" class="w-3.5 h-3.5"></i><span>Resume Mic</span>';
         setVoiceUi('idle', 'Mic Paused', 'Tap Resume Mic or orb to talk');
       } else {
-        e.currentTarget.innerHTML = '<i data-lucide="mic-off" class="w-4 h-4"></i><span>Pause Mic</span>';
+        e.currentTarget.innerHTML = '<i data-lucide="mic-off" class="w-3.5 h-3.5"></i><span>Pause Mic</span>';
         voice.busy = false;
         startVoiceListening();
       }
@@ -1585,8 +1935,11 @@
         searchJobs();
       });
     });
+    document.getElementById('btn-select-all-platforms')?.addEventListener('click', () => {
+      setSelectedPlatforms([...CORE_PLATFORMS]);
+    });
     document.getElementById('filter-contact').addEventListener('change', renderDiscovered);
-    document.getElementById('filter-source').addEventListener('change', renderDiscovered);
+    document.getElementById('filter-source')?.addEventListener('change', renderDiscovered);
     document.getElementById('sort-jobs').addEventListener('change', renderDiscovered);
     document.getElementById('btn-ask-best-job').addEventListener('click', () => {
       openDrawer();
