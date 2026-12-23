@@ -1172,24 +1172,60 @@
     }
   }
 
-  function updateFabVisibility(drawerOpen = false) {
+  function isDrawerOpen() {
+    const d = document.getElementById('assistant-drawer');
+    return Boolean(d && !d.classList.contains('hidden'));
+  }
+
+  function syncLiveUi() {
+    const drawerOpen = isDrawerOpen();
     const cluster = document.getElementById('jd-fab-cluster');
     const fab = document.getElementById('btn-fab-assistant');
-    if (fab) fab.classList.toggle('hidden', drawerOpen || state.activeTab === 'assistant');
-    if (cluster) cluster.classList.toggle('hidden', drawerOpen || voice.active);
+    const orbWrap = document.getElementById('voice-floating-orb');
+    const liveBtn = document.getElementById('btn-live-talk-drawer');
+    const stopBtn = document.getElementById('btn-live-stop-drawer');
+    const sub = document.getElementById('drawer-live-subtitle');
+
+    if (fab) fab.classList.toggle('hidden', state.activeTab === 'assistant');
+    if (cluster) cluster.classList.toggle('hidden', drawerOpen || voice.active || state.activeTab === 'assistant');
+    if (orbWrap) {
+      const showOrb = voice.active && !drawerOpen;
+      orbWrap.classList.toggle('hidden', !showOrb);
+      if (showOrb) restoreVoicePos(orbWrap);
+    }
+    if (liveBtn) {
+      if (voice.active) {
+        liveBtn.title = 'Collapse to Live Voice icon';
+        liveBtn.innerHTML = '<span class="w-2 h-2 rounded-full bg-lime-300 jd-pulse-dot"></span><span>Icon</span>';
+      } else {
+        liveBtn.title = 'Start Live Voice (icon mode)';
+        liveBtn.innerHTML = '<i data-lucide="headset" class="w-3.5 h-3.5"></i><span>Live</span>';
+      }
+    }
+    if (stopBtn) stopBtn.classList.toggle('hidden', !voice.active);
+    if (sub) {
+      sub.textContent = voice.active
+        ? 'Live Voice ON · Icon mode ke liye "Icon" dabao'
+        : 'Chat ya Live button dabao voice ke liye';
+    }
+    refreshIcons();
+  }
+
+  function updateFabVisibility() {
+    syncLiveUi();
   }
 
   function openDrawer() {
-    document.getElementById('assistant-drawer-backdrop').classList.remove('hidden');
-    document.getElementById('assistant-drawer').classList.remove('translate-x-full');
-    updateFabVisibility(true);
+    const d = document.getElementById('assistant-drawer');
+    if (d) d.classList.remove('hidden');
+    syncLiveUi();
     renderMessages();
   }
 
   function closeDrawer() {
-    document.getElementById('assistant-drawer-backdrop').classList.add('hidden');
-    document.getElementById('assistant-drawer').classList.add('translate-x-full');
-    updateFabVisibility(false);
+    const d = document.getElementById('assistant-drawer');
+    if (d) d.classList.add('hidden');
+    syncLiveUi();
   }
 
   // --- Live Talking Voice Assistant (Hands-Free 2-Way Voice + Command Execution) ---
@@ -1198,6 +1234,7 @@
     muted: false,
     busy: false,
     wasDragged: false,
+    lastUserText: '',
     mode: 'idle', // idle | listening | thinking | speaking
     lang: 'hi-IN',
     rec: null,
@@ -1404,17 +1441,21 @@
     voice.restartTimer = setTimeout(() => startVoiceListening(), delayMs);
   }
 
-  function speakAndContinue(text) {
-    const aiCap = document.getElementById('voice-ai-caption');
-    if (aiCap) aiCap.textContent = text;
+  function speakAndContinue(text, opts = {}) {
+    if (!opts.alreadyLogged && voice.lastUserText) {
+      state.messages.push({ id: 'v-u-' + Date.now(), role: 'user', content: voice.lastUserText });
+      state.messages.push({ id: 'v-a-' + Date.now(), role: 'assistant', content: text, source: 'voice' });
+      voice.lastUserText = '';
+      renderMessages();
+    }
     if (!voice.active) return;
-    setVoiceUi('speaking', 'Bol raha hoon...', 'Stop karne ke liye orb tap karo');
+    setVoiceUi('speaking', 'Bol raha hoon...', 'Click: Chat kholo · ×: Band karo');
     speakText(text, () => {
       voice.busy = false;
       if (voice.active && !voice.muted) {
         scheduleListen(320);
       } else if (voice.active) {
-        setVoiceUi('idle', 'Mic Paused', 'Tap orb or Resume Mic');
+        setVoiceUi('idle', 'Mic Paused', 'Click: Chat kholo · ×: Band karo');
       }
     });
   }
@@ -1498,14 +1539,9 @@
     if (!text) return;
     const lower = text.toLowerCase();
     voice.busy = true;
+    voice.lastUserText = text;
     stopRecognition();
     stopSpeaking();
-
-    const userCap = document.getElementById('voice-user-caption');
-    if (userCap) {
-      userCap.textContent = text;
-      userCap.classList.remove('jd-muted');
-    }
     setVoiceUi('thinking', 'Command chala raha hoon...', text.slice(0, 60));
 
     // 1. Stop / close voice mode
@@ -1647,30 +1683,30 @@
     }
 
     // 7. Everything else goes straight to the live connected n8n ai Career assistant!
+    voice.lastUserText = '';
     const reply = await sendAssistantMessage(text, { skipTts: true });
-    speakAndContinue(reply || 'Done! Screen par reply dekh lo.');
+    speakAndContinue(reply || 'Done! Screen par reply dekh lo.', { alreadyLogged: true });
   }
 
-  function startLiveVoice() {
+  function startLiveVoice(collapseChat = true) {
     voice.active = true;
     voice.muted = false;
     voice.busy = false;
-    const orbWrap = getVoiceActiveEl();
-    orbWrap?.classList.remove('hidden');
-    if (orbWrap) restoreVoicePos(orbWrap);
-    updateFabVisibility(false);
-    refreshIcons();
+    if (collapseChat) {
+      document.getElementById('assistant-drawer')?.classList.add('hidden');
+    }
+    syncLiveUi();
     startVoiceListening();
   }
 
   function stopLiveVoice() {
     voice.active = false;
     voice.busy = false;
+    voice.lastUserText = '';
     stopRecognition();
     stopSpeaking();
-    getVoiceActiveEl()?.classList.add('hidden');
     setVoiceUi('idle', 'Ready', '');
-    updateFabVisibility(!document.getElementById('assistant-drawer').classList.contains('translate-x-full'));
+    syncLiveUi();
   }
 
   function initVoiceMic() {
@@ -1710,27 +1746,27 @@
       }
     });
 
-    // Live Talking Mode launchers & controls
-    ['btn-fab-voice', 'btn-live-talk-tab', 'btn-live-talk-drawer'].forEach((id) => {
-      document.getElementById(id)?.addEventListener('click', () => startLiveVoice());
+    // Inside chat header: Live button starts live (collapses to single icon), or collapses back if already live
+    document.getElementById('btn-live-talk-drawer')?.addEventListener('click', () => {
+      if (voice.active) {
+        closeDrawer();
+      } else {
+        startLiveVoice(true);
+      }
     });
+    document.getElementById('btn-live-talk-tab')?.addEventListener('click', () => startLiveVoice(true));
+    document.getElementById('btn-live-stop-drawer')?.addEventListener('click', stopLiveVoice);
     document.getElementById('btn-voice-close')?.addEventListener('click', (e) => {
       e.stopPropagation();
       stopLiveVoice();
     });
+    // Clicking the live headset icon (without dragging) opens chat so user can read their conversation
     document.getElementById('voice-orb')?.addEventListener('click', () => {
       if (voice.wasDragged) return;
-      if (voice.mode === 'speaking') {
-        stopSpeaking();
+      openDrawer();
+      if (voice.muted && voice.active) {
+        voice.muted = false;
         voice.busy = false;
-        voice.muted = false;
-        startVoiceListening();
-      } else if (voice.mode === 'listening') {
-        stopRecognition();
-        voice.muted = true;
-        setVoiceUi('idle', 'Mic Paused', 'Tap headset icon to resume');
-      } else if (!voice.busy) {
-        voice.muted = false;
         startVoiceListening();
       }
     });
@@ -1936,10 +1972,9 @@
       toast('Email draft copied!', 'success');
     });
 
-    document.getElementById('btn-toggle-drawer').addEventListener('click', openDrawer);
+    document.getElementById('btn-toggle-drawer').addEventListener('click', () => (isDrawerOpen() ? closeDrawer() : openDrawer()));
     document.getElementById('btn-fab-assistant')?.addEventListener('click', openDrawer);
     document.getElementById('btn-close-drawer').addEventListener('click', closeDrawer);
-    document.getElementById('assistant-drawer-backdrop').addEventListener('click', closeDrawer);
     document.getElementById('btn-expand-assistant').addEventListener('click', () => switchTab('assistant'));
 
     document.getElementById('assistant-form').addEventListener('submit', (e) => {

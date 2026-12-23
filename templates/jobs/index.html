@@ -442,45 +442,47 @@
     </button>
   </nav>
 
-  <!-- Slide-over AI Assistant Drawer -->
-  <div id="assistant-drawer-backdrop" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-40"></div>
-  <aside id="assistant-drawer" class="fixed top-0 right-0 bottom-0 w-full max-w-md jd-surface border-l z-50 transform translate-x-full transition-transform duration-250 flex flex-col shadow-2xl">
-    <div class="px-4 py-3.5 border-b flex items-center justify-between" style="border-color: var(--jd-border)">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white">
-          <i data-lucide="sparkles" class="w-4 h-4"></i>
+  <!-- Corner Floating AI Assistant Chat Popup (opens right above button, no sidebar overlay) -->
+  <section id="assistant-drawer" aria-label="AI Career Assistant Chat" class="hidden fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-50 w-[370px] max-w-[calc(100vw-2rem)] h-[520px] max-h-[calc(100dvh-7rem)] rounded-3xl jd-surface border flex flex-col overflow-hidden shadow-2xl shadow-slate-950/30 jd-fade-in" style="border-color: var(--jd-border)">
+    <div class="px-4 py-3 border-b flex items-center justify-between gap-2 jd-surface-2" style="border-color: var(--jd-border)">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white shrink-0">
+          <i data-lucide="bot" class="w-4 h-4"></i>
         </div>
-        <div>
-          <div class="font-bold text-sm">AI Career Assistant</div>
-          <div class="text-[11px] jd-muted">Search, apply &amp; WhatsApp on your behalf</div>
+        <div class="min-w-0">
+          <div class="font-bold text-sm truncate">AI Career Assistant</div>
+          <div id="drawer-live-subtitle" class="text-[10px] jd-muted truncate">Chat ya Live Talk mode start karo</div>
         </div>
       </div>
-      <div class="flex items-center gap-1.5">
-        <button id="btn-live-talk-drawer" type="button" title="Live Voice Talk Mode" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">
-          <i data-lucide="audio-lines" class="w-3.5 h-3.5"></i>
-          Talk
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="btn-live-talk-drawer" type="button" title="Start Live Voice (icon mode)" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition shadow-sm">
+          <i data-lucide="headset" class="w-3.5 h-3.5"></i>
+          <span>Live</span>
         </button>
-        <button id="btn-expand-assistant" title="Open full view" class="p-1.5 rounded-lg jd-muted hover:text-indigo-500">
-          <i data-lucide="maximize-2" class="w-4 h-4"></i>
+        <button id="btn-live-stop-drawer" type="button" title="Stop Live Voice" aria-label="Stop Live Voice" class="hidden p-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition">
+          <i data-lucide="phone-off" class="w-3.5 h-3.5"></i>
         </button>
-        <button id="btn-close-drawer" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
+        <button id="btn-expand-assistant" type="button" title="Open full view" class="p-1.5 rounded-lg jd-muted hover:text-indigo-500">
+          <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="btn-close-drawer" type="button" title="Close chat" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
     </div>
     <div class="px-3 py-2 border-b flex flex-wrap gap-1.5 jd-surface-2" style="border-color: var(--jd-border)">
-      <button data-prompt="Best job apply karo mere behalf pe" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface" style="border-color: var(--jd-border)">🚀 Best job apply</button>
-      <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface" style="border-color: var(--jd-border)">💬 WhatsApp all #</button>
+      <button data-prompt="Best job apply karo mere behalf pe" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Best job apply</button>
+      <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-emerald-400 transition" style="border-color: var(--jd-border)">WhatsApp all #</button>
     </div>
-    <div id="drawer-messages" class="flex-1 overflow-y-auto jd-scrollbar p-4 space-y-3"></div>
+    <div id="drawer-messages" class="flex-1 overflow-y-auto jd-scrollbar p-3.5 space-y-3"></div>
     <form id="drawer-form" class="p-3 border-t flex items-center gap-2" style="border-color: var(--jd-border)">
-      <button type="button" id="btn-drawer-mic" title="Speak command" class="p-2 rounded-xl border hover:border-emerald-500 transition shrink-0" style="border-color: var(--jd-border)">
+      <button type="button" id="btn-drawer-mic" title="Speak one command" class="p-2 rounded-xl border hover:border-emerald-500 transition shrink-0" style="border-color: var(--jd-border)">
         <i data-lucide="mic" class="w-4 h-4"></i>
       </button>
-      <input id="drawer-input" type="text" placeholder="Ask or speak a command..." class="jd-input flex-1 rounded-xl px-3 py-2 text-sm" />
+      <input id="drawer-input" type="text" placeholder="Ask or type command..." class="jd-input flex-1 rounded-xl px-3 py-2 text-sm" />
       <button type="submit" class="jd-btn-primary rounded-xl px-3.5 py-2 text-sm">Send</button>
     </form>
-  </aside>
+  </section>
 
   <!-- Apply & Direct Email Modal -->
   <div id="apply-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm p-4 flex items-center justify-center">
@@ -619,12 +621,8 @@
     </div>
   </div>
 
-  <!-- Fixed Floating AI Assistant & Live Voice Cluster -->
-  <div id="jd-fab-cluster" class="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 flex items-center gap-2.5">
-    <button id="btn-fab-voice" type="button" aria-label="Start Live Voice Assistant" title="Live Voice Assistant (Hindi / English)"
-      class="jd-fab-headset relative flex items-center justify-center w-14 h-14 rounded-full text-white shadow-2xl shadow-lime-600/35 ring-2 ring-white/80 hover:scale-105 active:scale-95 transition">
-      <i data-lucide="headset" class="w-7 h-7"></i>
-    </button>
+  <!-- Fixed Floating AI Assistant Button (click to open corner chat; click Live inside for voice icon) -->
+  <div id="jd-fab-cluster" class="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 flex items-center">
     <button id="btn-fab-assistant" type="button" aria-label="Open AI Career Assistant"
       class="flex items-center gap-2.5 pl-3.5 pr-4 py-3 rounded-full jd-btn-primary shadow-2xl shadow-indigo-500/40 ring-1 ring-white/25 hover:scale-105 active:scale-95 transition">
       <span class="relative flex items-center justify-center w-6 h-6">
@@ -635,11 +633,11 @@
     </button>
   </div>
 
-  <!-- Live Talking Voice Assistant (Icon-Only Draggable Headset Orb with Concentric Rings) -->
+  <!-- Live Talking Voice Assistant (Icon-Only Draggable Headset Orb — click to open chat, × to close) -->
   <div id="voice-floating-orb" class="hidden fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-[55] w-24 h-24 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none group jd-state-idle">
     <span class="jd-voice-ring jd-voice-ring-1 pointer-events-none" aria-hidden="true"></span>
     <span class="jd-voice-ring jd-voice-ring-2 pointer-events-none" aria-hidden="true"></span>
-    <button id="voice-orb" type="button" aria-label="Live Voice Assistant — tap to pause or resume, drag to move" title="Live Voice Assistant"
+    <button id="voice-orb" type="button" aria-label="Open live chat · Drag to move" title="Live Voice ON (Click: Chat kholo, Drag: Move)"
       class="jd-voice-orb jd-orb-idle w-16 h-16 rounded-full flex items-center justify-center text-white shadow-2xl transition-transform active:scale-95 focus:outline-none relative z-10 cursor-grab active:cursor-grabbing">
       <i id="voice-orb-icon" data-lucide="headset" class="w-8 h-8"></i>
     </button>
