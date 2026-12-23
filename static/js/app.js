@@ -1,10 +1,16 @@
 /* global lucide */
 (() => {
-  const CORE_PLATFORMS = ['linkedin', 'indeed', 'naukri', 'glassdoor'];
+  const CORE_PLATFORMS = [
+    'linkedin', 'indeed', 'naukri', 'glassdoor',
+    'internshala', 'wellfound', 'cutshort', 'instahyre',
+    'foundit', 'gmail', 'remotive', 'remoteok', 'jobicy',
+    'arbeitnow', 'himalayas', 'greenhouse', 'lever', 'ashby',
+  ];
+  const TOP4_PLATFORMS = ['linkedin', 'indeed', 'naukri', 'glassdoor'];
 
   function loadSavedPlatformSelection() {
     try {
-      const parsed = JSON.parse(localStorage.getItem('jd_selected_platforms') || 'null');
+      const parsed = JSON.parse(localStorage.getItem('jd_selected_platforms_v2') || 'null');
       if (Array.isArray(parsed)) {
         return parsed.filter((k) => CORE_PLATFORMS.includes(k));
       }
@@ -358,6 +364,7 @@
 
   function platformKeyFromName(name) {
     const lower = String(name || '').toLowerCase();
+    if (!lower || lower.includes('+91') || lower.includes('direct hr phone')) return '';
     for (const key of CORE_PLATFORMS) {
       if (lower.includes(key)) return key;
     }
@@ -371,7 +378,20 @@
     if (src.includes('indeed') || url.includes('indeed.')) return 'indeed';
     if (src.includes('naukri') || url.includes('naukri.com')) return 'naukri';
     if (src.includes('glassdoor') || url.includes('glassdoor.')) return 'glassdoor';
-    return '';
+    if (src.includes('internshala') || url.includes('internshala.com')) return 'internshala';
+    if (src.includes('wellfound') || url.includes('wellfound.com') || url.includes('angel.co')) return 'wellfound';
+    if (src.includes('cutshort') || url.includes('cutshort.io')) return 'cutshort';
+    if (src.includes('instahyre') || url.includes('instahyre.com')) return 'instahyre';
+    if (src.includes('foundit') || src.includes('monster') || url.includes('foundit.in') || url.includes('monsterindia.com')) return 'foundit';
+    if (src.includes('remotive') || url.includes('remotive.com')) return 'remotive';
+    if (src.includes('remoteok') || url.includes('remoteok.com')) return 'remoteok';
+    if (src.includes('jobicy') || url.includes('jobicy.com')) return 'jobicy';
+    if (src.includes('arbeitnow') || url.includes('arbeitnow.com')) return 'arbeitnow';
+    if (src.includes('himalayas') || url.includes('himalayas.app')) return 'himalayas';
+    if (src.includes('greenhouse') || url.includes('greenhouse.io')) return 'greenhouse';
+    if (src.includes('lever') || url.includes('lever.co')) return 'lever';
+    if (src.includes('ashby') || url.includes('ashbyhq.com')) return 'ashby';
+    return 'gmail';
   }
 
   function normalizeTrackedAsJob(t) {
@@ -424,7 +444,7 @@
   function saveSelectedPlatforms(list) {
     state.selectedPlatforms = list.filter((k) => CORE_PLATFORMS.includes(k));
     try {
-      localStorage.setItem('jd_selected_platforms', JSON.stringify(state.selectedPlatforms));
+      localStorage.setItem('jd_selected_platforms_v2', JSON.stringify(state.selectedPlatforms));
     } catch (_) {}
   }
 
@@ -456,75 +476,93 @@
       { key: 'indeed', name: 'Indeed', color: '#2164F3' },
       { key: 'naukri', name: 'Naukri', color: '#275DF5' },
       { key: 'glassdoor', name: 'Glassdoor', color: '#0CAA41' },
+      { key: 'internshala', name: 'Internshala', color: '#008BDC' },
+      { key: 'wellfound', name: 'Wellfound', color: '#18181B' },
+      { key: 'cutshort', name: 'Cutshort', color: '#4F46E5' },
+      { key: 'instahyre', name: 'Instahyre', color: '#0D9488' },
+      { key: 'foundit', name: 'Foundit', color: '#6D28D9' },
+      { key: 'gmail', name: 'Gmail / Other', color: '#D97706' },
+      { key: 'remotive', name: 'Remotive', color: '#0284C7' },
+      { key: 'remoteok', name: 'RemoteOK', color: '#EF4444' },
+      { key: 'jobicy', name: 'Jobicy', color: '#7C3AED' },
+      { key: 'arbeitnow', name: 'Arbeitnow', color: '#EA580C' },
+      { key: 'himalayas', name: 'Himalayas', color: '#2563EB' },
+      { key: 'greenhouse', name: 'Greenhouse', color: '#16A34A' },
+      { key: 'lever', name: 'Lever', color: '#0F766E' },
+      { key: 'ashby', name: 'Ashby', color: '#4338CA' },
     ];
     const items = CORE_PLATFORMS.map((k) => {
       const match = state.launchers.find((l) => (l.key || platformKeyFromName(l.name)) === k);
       const fb = fallbackLaunchers.find((f) => f.key === k);
       return match ? { ...match, key: k } : fb;
     });
+    const externalItems = state.launchers.filter((l) => !l.key && !platformKeyFromName(l.name));
 
-    container.innerHTML = items.map((l) => {
+    const cardsHtml = items.map((l) => {
       const isSelected = state.selectedPlatforms.includes(l.key);
       const cnt = getPlatformCount(l.key);
       return `
         <button type="button" data-platform-key="${esc(l.key)}" aria-pressed="${isSelected ? 'true' : 'false'}"
-          class="jd-card text-left p-3.5 flex flex-col justify-between gap-2 transition ${isSelected ? 'ring-2 ring-indigo-500 border-indigo-500 bg-indigo-50/75 dark:bg-indigo-950/50' : 'opacity-65 hover:opacity-100 hover:border-indigo-400'}">
-          <div class="flex items-center justify-between gap-1.5 w-full">
+          class="jd-card text-left p-2.5 flex flex-col justify-between gap-1.5 transition ${isSelected ? 'ring-2 ring-indigo-500 border-indigo-500 bg-indigo-50/75 dark:bg-indigo-950/45' : 'opacity-60 hover:opacity-100 hover:border-indigo-400'}">
+          <div class="flex items-center justify-between gap-1 w-full">
             <span class="inline-flex items-center gap-1.5">
-              <span class="w-4 h-4 rounded-md border flex items-center justify-center text-[10px] font-bold ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600 text-transparent'}">✓</span>
-              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
+              <span class="w-3.5 h-3.5 rounded border flex items-center justify-center text-[9px] font-bold ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600 text-transparent'}">✓</span>
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
             </span>
-            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${cnt > 0 ? 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300' : 'jd-surface-2 jd-muted'}">${cnt} jobs</span>
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${cnt > 0 ? 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300' : 'jd-surface-2 jd-muted'}">${cnt}</span>
           </div>
-          <div>
-            <div class="font-bold text-sm leading-tight">${esc(l.name)}</div>
-            <div class="text-[10px] jd-muted mt-0.5">${isSelected ? 'Showing in results' : 'Hidden (click to show)'}</div>
-          </div>
+          <div class="font-bold text-xs leading-tight truncate">${esc(l.name)}</div>
         </button>
       `;
     }).join('');
 
+    const extHtml = externalItems.map((l) => `
+      <a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer" class="jd-card text-left p-2.5 flex flex-col justify-between gap-1.5 border-emerald-500/40 hover:border-emerald-500 transition">
+        <div class="flex items-center justify-between gap-1 w-full">
+          <span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
+          <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"></i>
+        </div>
+        <div class="font-bold text-xs leading-tight truncate text-emerald-700 dark:text-emerald-300">${esc(l.name)}</div>
+      </a>
+    `).join('');
+
+    container.innerHTML = cardsHtml + extHtml;
     container.querySelectorAll('[data-platform-key]').forEach((btn) => {
       btn.addEventListener('click', () => togglePlatformSelection(btn.dataset.platformKey));
     });
 
     const allBtn = document.getElementById('btn-select-all-platforms');
     if (allBtn) {
-      const allOn = state.selectedPlatforms.length === CORE_PLATFORMS.length;
-      allBtn.textContent = allOn ? 'All 4 Selected ✓' : 'Select All 4';
+      allBtn.textContent = state.selectedPlatforms.length === CORE_PLATFORMS.length ? 'All Selected ✓' : 'Select All';
     }
-
     const noticeEl = document.getElementById('live-key-notice');
     if (noticeEl) {
-      if (!state.liveKeysConfigured) {
-        noticeEl.className = 'jd-card px-3.5 py-2.5 border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/35 text-[11px] flex flex-wrap items-center justify-between gap-2';
-        noticeEl.innerHTML = `
-          <span>
-            <strong>Live Auto-Fetch Setup Pending:</strong> Abhi sirf aapki saved LinkedIn/Indeed jobs dikh rahi hain. <strong>Kisi bhi job</strong> (Python, Sales, HR, Accountant, Design...) ki LIVE LinkedIn, Indeed, Naukri &amp; Glassdoor jobs ke liye Vercel Env Vars mein free <code class="font-mono">SERPAPI_API_KEY</code> (ya <code class="font-mono">RAPIDAPI_JSEARCH_KEY</code>) add karni hogi — hum directly scrape nahi karte.
-          </span>
-          <button type="button" id="btn-notice-paste" class="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition">Paste Job Post</button>
-        `;
-        document.getElementById('btn-notice-paste')?.addEventListener('click', () => openAddModal({ source: 'LinkedIn' }));
-      } else {
-        noticeEl.className = 'hidden';
-        noticeEl.innerHTML = '';
-      }
+      noticeEl.className = 'hidden';
+      noticeEl.innerHTML = '';
     }
     refreshIcons();
   }
 
   function renderSourceFilters() {
     const badges = document.getElementById('source-badges');
-    if (!badges) return;
-    badges.innerHTML = state.sources.map((s) => {
-      if (s.status === 'ok') {
-        return `<span class="jd-pill bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50">${esc(s.name)}: ${s.count}</span>`;
-      }
-      if (s.status === 'optional_unconfigured') {
-        return `<span class="jd-pill jd-surface-2 border jd-muted" style="border-color: var(--jd-border)">${esc(s.name)}: Key needed</span>`;
-      }
-      return `<span class="jd-pill bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300">${esc(s.name)} offline</span>`;
-    }).join('');
+    if (badges) {
+      badges.innerHTML = state.sources.map((s) => {
+        if (s.status === 'ok') {
+          return `<span class="jd-pill bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50">${esc(s.name)}: ${s.count}</span>`;
+        }
+        if (s.status === 'optional_unconfigured') {
+          return `<span class="jd-pill jd-surface-2 border jd-muted" style="border-color: var(--jd-border)">${esc(s.name)} (Optional)</span>`;
+        }
+        return `<span class="jd-pill bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300">${esc(s.name)} offline</span>`;
+      }).join('');
+    }
+    const sel = document.getElementById('filter-source');
+    if (sel) {
+      const prev = sel.value;
+      const unique = Array.from(new Set(getCombinedJobPool().map((j) => j.source).filter(Boolean))).sort();
+      sel.innerHTML = '<option value="all">All Sources</option>' + unique.map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('');
+      if (unique.includes(prev)) sel.value = prev;
+    }
   }
 
   function parsePostedMs(raw) {
@@ -578,14 +616,22 @@
 
   function renderDiscovered() {
     const contactFilter = document.getElementById('filter-contact')?.value || 'all';
+    const srcFilter = document.getElementById('filter-source')?.value || 'all';
     const sortBy = document.getElementById('sort-jobs').value;
     const trackedMap = new Map(state.tracked.map((t) => [t.dedupe_key.toLowerCase(), t]));
     const selected = state.selectedPlatforms;
-    const niceName = { linkedin: 'LinkedIn', indeed: 'Indeed', naukri: 'Naukri', glassdoor: 'Glassdoor' };
+    const niceName = {
+      linkedin: 'LinkedIn', indeed: 'Indeed', naukri: 'Naukri', glassdoor: 'Glassdoor',
+      internshala: 'Internshala', wellfound: 'Wellfound', cutshort: 'Cutshort', instahyre: 'Instahyre',
+      foundit: 'Foundit', gmail: 'Gmail / Other', remotive: 'Remotive', remoteok: 'RemoteOK',
+      jobicy: 'Jobicy', arbeitnow: 'Arbeitnow', himalayas: 'Himalayas',
+      greenhouse: 'Greenhouse ATS', lever: 'Lever ATS', ashby: 'Ashby ATS',
+    };
 
     let list = selected.length
       ? getCombinedJobPool().filter((j) => selected.includes(jobPlatformKey(j)))
       : [];
+    if (srcFilter !== 'all') list = list.filter((j) => j.source === srcFilter);
     if (contactFilter === 'phone') list = list.filter((j) => Boolean(j.apply_phone));
     else if (contactFilter === 'email') list = list.filter((j) => Boolean(j.apply_email));
     else if (contactFilter === 'any') list = list.filter((j) => Boolean(j.apply_email || j.apply_phone));
@@ -598,7 +644,9 @@
 
     const banner = document.getElementById('platform-filter-banner');
     if (banner) {
-      const selLabels = selected.map((k) => niceName[k]).join(', ');
+      const selLabels = selected.length === CORE_PLATFORMS.length
+        ? 'All Platforms + Gmail Alerts'
+        : selected.map((k) => niceName[k] || k).join(', ');
       const cacheBadge = state.liveKeysConfigured
         ? (state.cached
           ? `<span class="ml-2 jd-pill bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">Cached ${state.cachedAgeMinutes}m ago · Quota Saved</span>`
@@ -614,7 +662,7 @@
         <div class="flex items-center gap-2 shrink-0">
           ${state.liveKeysConfigured ? `<button type="button" id="btn-refresh-live-cache" title="Bypass 6h cache and fetch fresh" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border jd-surface hover:border-emerald-500 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)"><i data-lucide="refresh-cw" class="w-3 h-3"></i>Refresh Live</button>` : ''}
           ${state.lastQuery ? `<button type="button" id="btn-clear-search-q" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Clear search</button>` : ''}
-          ${selected.length < CORE_PLATFORMS.length ? `<button type="button" id="btn-banner-all4" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition">Show All 4</button>` : ''}
+          ${selected.length < CORE_PLATFORMS.length ? `<button type="button" id="btn-banner-all4" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition">Show All</button>` : ''}
         </div>
       `;
       document.getElementById('btn-refresh-live-cache')?.addEventListener('click', () => searchJobs(null, true));
@@ -642,7 +690,7 @@
         <div class="font-bold">${esc(title)}</div>
         <p class="text-xs jd-muted max-w-xl mx-auto">${esc(detail)}</p>
         <div class="flex flex-wrap justify-center gap-2 pt-1">
-          ${!selected.length ? `<button type="button" id="btn-empty-select-all" class="jd-btn-primary text-xs px-3.5 py-2 rounded-xl">Select All 4 Platforms</button>` : `<button type="button" id="btn-empty-paste-jd" class="jd-btn-primary text-xs px-3.5 py-2 rounded-xl">Paste Job Post</button>`}
+          ${!selected.length ? `<button type="button" id="btn-empty-select-all" class="jd-btn-primary text-xs px-3.5 py-2 rounded-xl">Select All Platforms</button>` : `<button type="button" id="btn-empty-paste-jd" class="jd-btn-primary text-xs px-3.5 py-2 rounded-xl">Paste Job Post</button>`}
           ${state.lastQuery ? `<button type="button" id="btn-empty-clear-q" class="text-xs font-semibold px-3.5 py-2 rounded-xl border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Show all saved jobs</button>` : ''}
         </div>
       </div>`;
@@ -787,6 +835,7 @@
       renderTracker();
       loadFollowupsBanner();
       renderLaunchers();
+      renderSourceFilters();
       renderDiscovered();
       if (syncRemote) {
         if (data.synced) toast('Synced live with n8n job_hunt_log!', 'success');
@@ -2110,9 +2159,9 @@
       const sel = document.getElementById('filter-contact');
       if (sel) sel.value = 'all';
       setSelectedPlatforms([...CORE_PLATFORMS]);
-      return ok(`Chaar main platforms — LinkedIn, Indeed, Naukri aur Glassdoor — select kar diye hain (${state.lastRenderedJobs.length} jobs).`);
+      return ok(`Saare platforms aur Gmail alerts select kar diye hain (${state.lastRenderedJobs.length} jobs).`);
     }
-    const voicePlatformMatches = lower.match(/\b(linkedin|indeed|naukri|glassdoor)\b/g);
+    const voicePlatformMatches = lower.match(/\b(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|gmail|remotive|remoteok|jobicy|arbeitnow|himalayas|greenhouse|lever|ashby)\b/g);
     if (voicePlatformMatches && !/\b(post|whatsapp|paste|dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower)) {
       const uniqueKeys = Array.from(new Set(voicePlatformMatches));
       const labels = uniqueKeys.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ');
@@ -2483,9 +2532,10 @@
         searchJobs();
       });
     });
-    document.getElementById('btn-select-all-platforms')?.addEventListener('click', () => {
-      setSelectedPlatforms([...CORE_PLATFORMS]);
-    });
+    document.getElementById('btn-sync-gmail-discover')?.addEventListener('click', () => loadTracker(true));
+    document.getElementById('btn-select-top4-platforms')?.addEventListener('click', () => setSelectedPlatforms([...TOP4_PLATFORMS]));
+    document.getElementById('btn-select-all-platforms')?.addEventListener('click', () => setSelectedPlatforms([...CORE_PLATFORMS]));
+    document.getElementById('btn-clear-all-platforms')?.addEventListener('click', () => setSelectedPlatforms([]));
     document.getElementById('filter-contact').addEventListener('change', renderDiscovered);
     document.getElementById('filter-source')?.addEventListener('change', renderDiscovered);
     document.getElementById('sort-jobs').addEventListener('change', renderDiscovered);
@@ -2883,7 +2933,7 @@
     initTheme();
     bindEvents();
     refreshIcons();
-    await Promise.all([loadStatus(), refreshAuthStatus(), loadProfile(), loadTracker(false)]);
+    await Promise.all([loadStatus(), refreshAuthStatus(), loadProfile(), loadTracker(true)]);
     await Promise.all([loadChatHistory(), loadWhatsAppQueue(), searchJobs()]);
     handleIncomingShareParams();
   }

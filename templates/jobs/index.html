@@ -123,10 +123,10 @@
               <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                 <div>
                   <span class="jd-pill bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 mb-2">
-                    <i data-lucide="zap" class="w-3 h-3"></i> LinkedIn · Indeed · Naukri · Glassdoor
+                    <i data-lucide="zap" class="w-3 h-3"></i> All Platforms + Gmail Job Alerts
                   </span>
-                  <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Sirf 4 main platforms — koi bhi job search karo</h2>
-                  <p class="text-xs sm:text-sm jd-muted mt-0.5">Baaki sab platforms hide kar diye hain. Niche select karo konsa platform show karna hai.</p>
+                  <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">Saare platforms ki jobs ek jagah</h2>
+                  <p class="text-xs sm:text-sm jd-muted mt-0.5">LinkedIn, Indeed, Naukri, Glassdoor, Internshala, Wellfound, Remote APIs, ATS boards + Gmail alerts — apni marzi se filter tick karo.</p>
                 </div>
                 <button id="btn-ask-best-job" class="self-start sm:self-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition">
                   <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
@@ -168,16 +168,23 @@
             </div>
           </div>
 
-          <!-- Platform In-App Multi-Select Filters (Only 4 Platforms) -->
+          <!-- All Platform Multi-Select Filters + Gmail Sync -->
           <div class="space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-sm font-bold flex items-center gap-2">
                 <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-500"></i>
-                Select Platforms to Show (Multiple Select Allowed)
+                All Platform Filters (Tick/Untick Any Platform)
               </h3>
-              <button type="button" id="btn-select-all-platforms" class="text-[11px] font-bold px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Select All 4</button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" id="btn-sync-gmail-discover" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/50 hover:bg-amber-500/25 transition inline-flex items-center gap-1">
+                  <i data-lucide="mail-search" class="w-3 h-3"></i> Sync Gmail Alerts
+                </button>
+                <button type="button" id="btn-select-top4-platforms" class="text-[11px] font-bold px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Top 4 Only</button>
+                <button type="button" id="btn-select-all-platforms" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-600 text-white hover:bg-indigo-700 transition">Select All</button>
+                <button type="button" id="btn-clear-all-platforms" class="text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-rose-400 transition" style="border-color: var(--jd-border)">Clear</button>
+              </div>
             </div>
-            <div id="platform-launchers" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+            <div id="platform-launchers" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2"></div>
             <div id="live-key-notice" class="hidden"></div>
           </div>
 
@@ -191,7 +198,7 @@
                 <option value="email">Only Email</option>
                 <option value="any">Has Email or Phone</option>
               </select>
-              <select id="filter-source" aria-label="Filter by source" class="hidden jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+              <select id="filter-source" aria-label="Filter by source" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
                 <option value="all">All Sources</option>
               </select>
               <select id="sort-jobs" aria-label="Sort jobs" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">

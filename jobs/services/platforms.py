@@ -47,13 +47,32 @@ ASHBY_BOARDS = [
 ]
 
 
-ALLOWED_CORE_PLATFORMS = ('linkedin', 'indeed', 'naukri', 'glassdoor')
+ALL_PLATFORM_KEYS = (
+    'linkedin', 'indeed', 'naukri', 'glassdoor',
+    'internshala', 'wellfound', 'cutshort', 'instahyre',
+    'foundit', 'remotive', 'remoteok', 'jobicy', 'arbeitnow',
+    'himalayas', 'greenhouse', 'lever', 'ashby', 'gmail',
+)
 
 PLATFORM_META = {
     'linkedin': {'name': 'LinkedIn', 'color': '#0A66C2', 'badge': 'LinkedIn Jobs', 'domains': ('linkedin.com',)},
     'indeed': {'name': 'Indeed', 'color': '#2164F3', 'badge': 'Indeed India', 'domains': ('indeed.com', 'indeed.co.in')},
     'naukri': {'name': 'Naukri', 'color': '#275DF5', 'badge': 'Naukri.com', 'domains': ('naukri.com',)},
     'glassdoor': {'name': 'Glassdoor', 'color': '#0CAA41', 'badge': 'Glassdoor', 'domains': ('glassdoor.',)},
+    'internshala': {'name': 'Internshala', 'color': '#008BDC', 'badge': 'Fresher / Intern', 'domains': ('internshala.com',)},
+    'wellfound': {'name': 'Wellfound', 'color': '#18181B', 'badge': 'Startups', 'domains': ('wellfound.com', 'angel.co')},
+    'cutshort': {'name': 'Cutshort', 'color': '#4F46E5', 'badge': 'Direct HR', 'domains': ('cutshort.io',)},
+    'instahyre': {'name': 'Instahyre', 'color': '#0D9488', 'badge': 'Curated', 'domains': ('instahyre.com',)},
+    'foundit': {'name': 'Foundit / Monster', 'color': '#6D28D9', 'badge': 'Foundit India', 'domains': ('foundit.in', 'monsterindia.com')},
+    'remotive': {'name': 'Remotive', 'color': '#0284C7', 'badge': 'Free Live API', 'domains': ('remotive.com',)},
+    'remoteok': {'name': 'RemoteOK', 'color': '#EF4444', 'badge': 'Free Live API', 'domains': ('remoteok.com',)},
+    'jobicy': {'name': 'Jobicy', 'color': '#7C3AED', 'badge': 'Free Live API', 'domains': ('jobicy.com',)},
+    'arbeitnow': {'name': 'Arbeitnow', 'color': '#EA580C', 'badge': 'Free Live API', 'domains': ('arbeitnow.com',)},
+    'himalayas': {'name': 'Himalayas', 'color': '#2563EB', 'badge': 'Free Live API', 'domains': ('himalayas.app',)},
+    'greenhouse': {'name': 'Greenhouse ATS', 'color': '#16A34A', 'badge': 'Direct Careers', 'domains': ('greenhouse.io',)},
+    'lever': {'name': 'Lever ATS', 'color': '#0F766E', 'badge': 'India Careers', 'domains': ('lever.co',)},
+    'ashby': {'name': 'Ashby ATS', 'color': '#4338CA', 'badge': 'AI Careers', 'domains': ('ashbyhq.com',)},
+    'gmail': {'name': 'Gmail / Other', 'color': '#D97706', 'badge': 'Mail & Saved', 'domains': ()},
 }
 
 
@@ -63,15 +82,17 @@ def parse_selected_platforms(raw: str | list[str] | None) -> list[str]:
     elif isinstance(raw, str) and raw.strip():
         items = [x.strip().lower() for x in raw.split(',')]
     else:
-        return list(ALLOWED_CORE_PLATFORMS)
-    picked = [p for p in ALLOWED_CORE_PLATFORMS if p in items]
-    return picked if picked else list(ALLOWED_CORE_PLATFORMS)
+        return list(ALL_PLATFORM_KEYS)
+    picked = [p for p in ALL_PLATFORM_KEYS if p in items]
+    return picked if picked else list(ALL_PLATFORM_KEYS)
 
 
 def _match_allowed_platform(source_text: str, url_text: str, allowed: list[str]) -> str:
     src_l = (source_text or '').lower()
     url_l = (url_text or '').lower()
     for key in allowed:
+        if key == 'gmail':
+            continue
         meta = PLATFORM_META[key]
         if key in src_l or any(d in url_l for d in meta['domains']):
             return key
@@ -87,37 +108,37 @@ def build_platform_launchers(query: str, location: str, fresher: bool = False) -
     slug_loc = re.sub(r'[^a-z0-9]+', '-', loc.lower()).strip('-')
     naukri_loc = f'-in-{slug_loc}' if slug_loc and slug_loc != 'remote' else ''
     return [
+        {'key': 'linkedin', 'name': 'LinkedIn', 'badge': 'Last 7 days', 'url': f'https://www.linkedin.com/jobs/search/?keywords={enc_q}&location={enc_loc}&f_TPR=r604800' + ('&f_E=2' if fresher else ''), 'color': '#0A66C2'},
+        {'key': 'indeed', 'name': 'Indeed', 'badge': 'Indeed India', 'url': f'https://in.indeed.com/jobs?q={enc_q}&l={enc_loc}&fromage=7', 'color': '#2164F3'},
+        {'key': 'naukri', 'name': 'Naukri', 'badge': 'India #1', 'url': f'https://www.naukri.com/{slug_q}-jobs{naukri_loc}' + ('?experience=0' if fresher else ''), 'color': '#275DF5'},
+        {'key': 'glassdoor', 'name': 'Glassdoor', 'badge': 'Pay + Reviews', 'url': f'https://www.glassdoor.co.in/Job/jobs.htm?sc.keyword={enc_q}', 'color': '#0CAA41'},
+        {'key': 'internshala', 'name': 'Internshala', 'badge': 'Fresher / Intern', 'url': f'https://internshala.com/jobs/keywords-{enc_q}/', 'color': '#008BDC'},
+        {'key': 'wellfound', 'name': 'Wellfound', 'badge': 'Startups', 'url': f'https://wellfound.com/jobs?q={enc_q}', 'color': '#18181B'},
+        {'key': 'cutshort', 'name': 'Cutshort', 'badge': 'Direct HR', 'url': f'https://cutshort.io/jobs?q={enc_q}', 'color': '#4F46E5'},
+        {'key': 'instahyre', 'name': 'Instahyre', 'badge': 'Curated', 'url': f'https://www.instahyre.com/search-jobs/?job_functions=&skills={enc_q}', 'color': '#0D9488'},
+        {'key': 'foundit', 'name': 'Foundit / Monster', 'badge': 'India Jobs', 'url': f'https://www.foundit.in/srp/results?query={enc_q}&locations={enc_loc}', 'color': '#6D28D9'},
+        {'key': 'gmail', 'name': 'Gmail / Other', 'badge': 'Mail Alerts', 'url': '', 'color': '#D97706'},
+        {'key': 'remotive', 'name': 'Remotive', 'badge': 'Free Live API', 'url': 'https://remotive.com/', 'color': '#0284C7'},
+        {'key': 'remoteok', 'name': 'RemoteOK', 'badge': 'Free Live API', 'url': 'https://remoteok.com/', 'color': '#EF4444'},
+        {'key': 'jobicy', 'name': 'Jobicy', 'badge': 'Free Live API', 'url': 'https://jobicy.com/', 'color': '#7C3AED'},
+        {'key': 'arbeitnow', 'name': 'Arbeitnow', 'badge': 'Free Live API', 'url': 'https://www.arbeitnow.com/', 'color': '#EA580C'},
+        {'key': 'himalayas', 'name': 'Himalayas', 'badge': 'Free Live API', 'url': 'https://himalayas.app/', 'color': '#2563EB'},
+        {'key': 'greenhouse', 'name': 'Greenhouse ATS', 'badge': 'Direct Careers', 'url': 'https://boards.greenhouse.io/', 'color': '#16A34A'},
+        {'key': 'lever', 'name': 'Lever ATS', 'badge': 'India Careers', 'url': 'https://jobs.lever.co/', 'color': '#0F766E'},
+        {'key': 'ashby', 'name': 'Ashby ATS', 'badge': 'AI Careers', 'url': 'https://jobs.ashbyhq.com/', 'color': '#4338CA'},
         {
-            'key': 'linkedin',
-            'name': 'LinkedIn',
-            'badge': 'Last 7 days',
-            'url': f'https://www.linkedin.com/jobs/search/?keywords={enc_q}&location={enc_loc}&f_TPR=r604800' + ('&f_E=2' if fresher else ''),
-            'description': 'LinkedIn job search',
-            'color': '#0A66C2',
+            'key': '',
+            'name': 'LinkedIn +91 / WA',
+            'badge': 'Phone Posts · 7d',
+            'url': f'https://www.google.com/search?q={quote(f"site:linkedin.com/posts \"{q}\" (\"+91\" OR \"whatsapp\" OR \"call\") hiring", safe="")}&tbs=qdr:w',
+            'color': '#16A34A',
         },
         {
-            'key': 'indeed',
-            'name': 'Indeed',
-            'badge': 'Indeed India',
-            'url': f'https://in.indeed.com/jobs?q={enc_q}&l={enc_loc}&fromage=7',
-            'description': 'Indeed India job search',
-            'color': '#2164F3',
-        },
-        {
-            'key': 'naukri',
-            'name': 'Naukri',
-            'badge': 'India #1',
-            'url': f'https://www.naukri.com/{slug_q}-jobs{naukri_loc}' + ('?experience=0' if fresher else ''),
-            'description': 'Naukri.com job search',
-            'color': '#275DF5',
-        },
-        {
-            'key': 'glassdoor',
-            'name': 'Glassdoor',
-            'badge': 'Pay + Reviews',
-            'url': f'https://www.glassdoor.co.in/Job/jobs.htm?sc.keyword={enc_q}',
-            'description': 'Glassdoor India job search',
-            'color': '#0CAA41',
+            'key': '',
+            'name': 'Direct HR Phone',
+            'badge': 'WhatsApp Posts · 7d',
+            'url': f'https://www.google.com/search?q={quote(f"\"{q}\" {loc} (\"whatsapp\" OR \"send resume\" OR \"call\") \"+91\" hiring", safe="")}&tbs=qdr:w',
+            'color': '#15803D',
         },
     ]
 
@@ -562,8 +583,8 @@ def _fetch_jsearch(query: str, location: str, fresher: bool, allowed: list[str],
         apply_url = str(j.get('job_apply_link') or '')
         publisher = str(j.get('job_publisher') or '')
         matched_key = _match_allowed_platform(publisher, apply_url, allowed)
+        src_name = PLATFORM_META[matched_key]['name'] if matched_key else (publisher or 'JSearch')
         if not matched_key:
-            # Also check apply_options inside JSearch when available
             for opt in (j.get('apply_options') or []):
                 opt_url = str(opt.get('apply_link') or '')
                 opt_pub = str(opt.get('publisher') or '')
@@ -571,9 +592,8 @@ def _fetch_jsearch(query: str, location: str, fresher: bool, allowed: list[str],
                 if mk:
                     matched_key = mk
                     apply_url = opt_url
+                    src_name = PLATFORM_META[mk]['name']
                     break
-        if not matched_key:
-            continue
         loc_parts = [j.get('job_city'), j.get('job_country')]
         loc = ', '.join(str(x) for x in loc_parts if x) or ('Remote' if j.get('job_is_remote') else 'India')
         results.append(
@@ -583,7 +603,7 @@ def _fetch_jsearch(query: str, location: str, fresher: bool, allowed: list[str],
                 company=str(j.get('employer_name') or ''),
                 location=loc,
                 url=apply_url,
-                source=PLATFORM_META[matched_key]['name'],
+                source=src_name,
                 posted_at=str(j.get('job_posted_at_datetime_utc') or ''),
                 job_type=str(j.get('job_employment_type') or ''),
                 raw_desc=str(j.get('job_description') or ''),
@@ -624,14 +644,12 @@ def _fetch_serpapi_google_jobs(query: str, location: str, fresher: bool, allowed
                 picked_key = mk
                 picked_url = opt_url
                 break
-        if not picked_key:
-            fallback_url = str((apply_opts[0] or {}).get('link') or j.get('share_link') or '') if apply_opts else str(j.get('share_link') or '')
-            mk = _match_allowed_platform(via, fallback_url, allowed)
-            if mk:
-                picked_key = mk
-                picked_url = fallback_url
-        if not picked_key or not picked_url:
+        if not picked_url:
+            picked_url = str((apply_opts[0] or {}).get('link') or j.get('share_link') or '') if apply_opts else str(j.get('share_link') or '')
+            picked_key = _match_allowed_platform(via, picked_url, allowed)
+        if not picked_url:
             continue
+        src_name = PLATFORM_META[picked_key]['name'] if picked_key else (via or 'Google Jobs')
         exts = j.get('detected_extensions') or {}
         results.append(
             _normalize_job(
@@ -640,7 +658,7 @@ def _fetch_serpapi_google_jobs(query: str, location: str, fresher: bool, allowed
                 company=str(j.get('company_name') or ''),
                 location=str(j.get('location') or location or 'India'),
                 url=picked_url,
-                source=PLATFORM_META[picked_key]['name'],
+                source=src_name,
                 posted_at=str(exts.get('posted_at') or ''),
                 salary=str(exts.get('salary') or ''),
                 job_type=str(exts.get('schedule_type') or ''),
@@ -690,18 +708,37 @@ def search_all_platforms(
     q = (query or '').strip() or 'jobs'
     allowed = parse_selected_platforms(selected_platforms)
     launchers = build_platform_launchers(q, location, fresher)
-    fetchers: list[tuple[str, callable]] = []
+    fetchers: list[tuple[str, callable]] = [
+        ('Remotive', lambda: _fetch_remotive(q, profile)),
+        ('Arbeitnow', lambda: _fetch_arbeitnow(q, profile)),
+        ('Jobicy', lambda: _fetch_jobicy(q, profile)),
+        ('Himalayas', lambda: _fetch_himalayas(q, profile)),
+        ('RemoteOK', lambda: _fetch_remoteok(q, profile)),
+        ('Greenhouse ATS', lambda: _fetch_greenhouse_all(q, location, profile)),
+        ('Lever ATS (India)', lambda: _fetch_lever_all(q, location, profile)),
+        ('Ashby ATS', lambda: _fetch_ashby_all(q, location, profile)),
+    ]
     sources: list[dict] = []
 
     if settings.SERPAPI_API_KEY:
         fetchers.append(('SerpApi Google Jobs', lambda: _fetch_serpapi_google_jobs(q, location, fresher, allowed, profile)))
     else:
-        sources.append({'name': 'SerpApi (LinkedIn/Naukri/Indeed/Glassdoor)', 'count': 0, 'status': 'optional_unconfigured'})
+        sources.append({'name': 'SerpApi Google Jobs', 'count': 0, 'status': 'optional_unconfigured'})
 
     if settings.RAPIDAPI_JSEARCH_KEY:
         fetchers.append(('JSearch', lambda: _fetch_jsearch(q, location, fresher, allowed, profile)))
     else:
-        sources.append({'name': 'JSearch (LinkedIn/Indeed/Glassdoor)', 'count': 0, 'status': 'optional_unconfigured'})
+        sources.append({'name': 'JSearch', 'count': 0, 'status': 'optional_unconfigured'})
+
+    if settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY:
+        fetchers.append(('Adzuna India', lambda: _fetch_adzuna(q, location, profile)))
+    else:
+        sources.append({'name': 'Adzuna India', 'count': 0, 'status': 'optional_unconfigured'})
+
+    if settings.JOOBLE_API_KEY:
+        fetchers.append(('Jooble India', lambda: _fetch_jooble(q, location, profile)))
+    else:
+        sources.append({'name': 'Jooble India', 'count': 0, 'status': 'optional_unconfigured'})
 
     combined: list[dict] = []
     seen: set[str] = set()
