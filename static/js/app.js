@@ -1204,9 +1204,50 @@
     refreshIcons();
   }
 
+  function syncSpeakerButtons() {
+    const on = Boolean(state.ttsEnabled);
+    const fullBtn = document.getElementById('btn-tts-toggle');
+    if (fullBtn) {
+      fullBtn.className = `inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${on ? 'bg-indigo-600 border-indigo-600 text-white' : ''}`;
+      if (!on) fullBtn.style.borderColor = 'var(--jd-border)';
+      fullBtn.innerHTML = `<i data-lucide="${on ? 'volume-2' : 'volume-x'}" class="w-3.5 h-3.5"></i><span class="hidden sm:inline">${on ? 'Speaker On' : 'Speaker Off'}</span>`;
+    }
+    const drawerBtn = document.getElementById('btn-drawer-speaker');
+    if (drawerBtn) {
+      drawerBtn.className = `p-1.5 rounded-xl border transition ${on ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'jd-muted hover:text-indigo-500'}`;
+      if (!on) drawerBtn.style.borderColor = 'var(--jd-border)';
+      drawerBtn.title = on ? 'Speaker ON (click to mute)' : 'Speaker OFF (click to turn on)';
+      drawerBtn.innerHTML = `<i data-lucide="${on ? 'volume-2' : 'volume-x'}" class="w-3.5 h-3.5"></i>`;
+    }
+  }
+
+  function setSpeakerEnabled(enabled) {
+    state.ttsEnabled = Boolean(enabled);
+    if (!state.ttsEnabled) stopSpeaking();
+    syncSpeakerButtons();
+    refreshIcons();
+  }
+
   async function sendAssistantMessage(rawText, opts = {}) {
     const message = String(rawText || '').trim();
     if (!message) return '';
+
+    // Allow typed chat assistant to directly control the entire website too!
+    if (!opts.skipLocalCmd) {
+      const cmdRes = await executeSiteCommand(message, { fromVoice: false });
+      if (cmdRes && cmdRes.handled) {
+        if (!cmdRes.skipLog) {
+          state.messages.push({ id: 'u-' + Date.now(), role: 'user', content: message });
+          state.messages.push({ id: 'a-' + (Date.now() + 1), role: 'assistant', content: cmdRes.reply, source: 'site_action' });
+          renderMessages();
+        }
+        if (!opts.skipTts && (state.ttsEnabled || voice.active) && cmdRes.reply) {
+          speakText(cmdRes.reply);
+        }
+        return cmdRes.reply || '';
+      }
+    }
+
     state.messages.push({ id: 'tmp-u-' + Date.now(), role: 'user', content: message });
     state.messages.push({ id: 'tmp-a', role: 'assistant', content: 'Soch raha hoon...', source: state.status.n8nConfigured ? 'n8n' : 'local' });
     renderMessages();
@@ -1224,7 +1265,7 @@
       state.messages.push(data.assistantMessage);
       renderMessages();
       const replyText = data.assistantMessage?.content || '';
-      if (!opts.skipTts && state.ttsEnabled && 'speechSynthesis' in window) {
+      if (!opts.skipTts && (state.ttsEnabled || voice.active) && 'speechSynthesis' in window) {
         speakText(replyText);
       }
       if (data.n8nError) toast(`Fallback to local mode: ${data.n8nError}`, 'warn');
@@ -1249,6 +1290,7 @@
     const orbWrap = document.getElementById('voice-floating-orb');
     const liveBtn = document.getElementById('btn-live-talk-drawer');
     const stopBtn = document.getElementById('btn-live-stop-drawer');
+    const drawerMic = document.getElementById('btn-drawer-mic');
     const sub = document.getElementById('drawer-live-subtitle');
 
     if (fab) fab.classList.toggle('hidden', state.activeTab === 'assistant');
@@ -1267,12 +1309,20 @@
         liveBtn.innerHTML = '<i data-lucide="headset" class="w-3.5 h-3.5"></i><span>Live</span>';
       }
     }
+    if (drawerMic) {
+      const micHot = voice.active && !voice.muted;
+      drawerMic.classList.toggle('bg-emerald-600', micHot);
+      drawerMic.classList.toggle('border-emerald-600', micHot);
+      drawerMic.classList.toggle('text-white', micHot);
+      drawerMic.title = micHot ? 'Live Mic Always ON' : 'Speak one command';
+    }
     if (stopBtn) stopBtn.classList.toggle('hidden', !voice.active);
     if (sub) {
       sub.textContent = voice.active
-        ? 'Live Voice ON · Icon mode ke liye "Icon" dabao'
+        ? `Live ON · Mic ON · Speaker ${state.ttsEnabled ? 'ON' : 'OFF'}`
         : 'Chat ya Live button dabao voice ke liye';
     }
+    syncSpeakerButtons();
     refreshIcons();
   }
 
@@ -1307,6 +1357,7 @@
     lang: 'hi-IN',
     rec: null,
     restartTimer: null,
+    watchdogTimer: null,
     speakGuardTimer: null,
   };
 
@@ -1517,11 +1568,16 @@
       renderMessages();
     }
     if (!voice.active) return;
+    if (!state.ttsEnabled) {
+      voice.busy = false;
+      if (!voice.muted) scheduleListen(200);
+      return;
+    }
     setVoiceUi('speaking', 'Bol raha hoon...', 'Click: Chat kholo · ×: Band karo');
     speakText(text, () => {
       voice.busy = false;
       if (voice.active && !voice.muted) {
-        scheduleListen(320);
+        scheduleListen(200);
       } else if (voice.active) {
         setVoiceUi('idle', 'Mic Paused', 'Click: Chat kholo · ×: Band karo');
       }
@@ -1571,10 +1627,10 @@
         return;
       }
       if (err === 'no-speech' || err === 'aborted') {
-        scheduleListen(500);
+        scheduleListen(220);
         return;
       }
-      scheduleListen(700);
+      scheduleListen(450);
     };
 
     rec.onend = () => {
@@ -1583,14 +1639,14 @@
       if (spoken && voice.active && !voice.busy) {
         handleVoiceCommand(spoken);
       } else if (voice.active && !voice.muted && !voice.busy && voice.mode !== 'speaking') {
-        scheduleListen(450);
+        scheduleListen(200);
       }
     };
 
     try {
       rec.start();
     } catch (_) {
-      scheduleListen(700);
+      scheduleListen(450);
     }
   }
 
@@ -1664,73 +1720,149 @@
     return m ? m[0].toLowerCase() : '';
   }
 
+  function flashUpdatedField(el) {
+    if (!el) return;
+    el.classList.add('ring-2', 'ring-emerald-500');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => el.classList.remove('ring-2', 'ring-emerald-500'), 1800);
+  }
+
+  function extractMultiProfileUpdates(text) {
+    const updates = [];
+    const clauses = String(text || '')
+      .split(/\s+(?:aur|and|,|&)\s+/i)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const rules = [
+      { id: 'prof-name', label: 'Naam', re: /\b(?:mera\s+naam|my\s+name|profile\s+name|naam|name)\s+(?:ko\s+|is\s+|hai\s+)?(.+)/i },
+      { id: 'prof-role', label: 'Target role', re: /\b(?:target\s+role|mera\s+role|profile\s+role|role)\s+(?:ko\s+)?(.+)/i },
+      { id: 'prof-loc', label: 'Location', re: /\b(?:profile\s+location|meri\s+location|preferred\s+location|location|city)\s+(?:ko\s+)?(.+)/i },
+      { id: 'prof-skills', label: 'Skills', re: /\b(?:profile\s+skills|meri\s+skills|skills)\s+(?:me|mein|ko)?\s*(.+)/i },
+      { id: 'prof-exp', label: 'Experience', re: /\b(?:profile\s+experience|experience|exp)\s+(?:ko\s+)?(.+)/i },
+      { id: 'prof-ctc', label: 'Expected CTC', re: /\b(?:expected\s+ctc|profile\s+ctc|ctc)\s+(?:ko\s+)?(.+)/i },
+      { id: 'prof-notice', label: 'Notice period', re: /\b(?:notice\s+period|notice)\s+(?:ko\s+)?(.+)/i },
+      { id: 'prof-resume', label: 'Resume URL', re: /\b(?:resume\s+url|resume\s+link|resume)\s+(https?:\/\/\S+)/i },
+      { id: 'prof-linkedin', label: 'LinkedIn URL', re: /\b(?:linkedin\s+url|linkedin\s+link|linkedin)\s+(https?:\/\/\S+)/i },
+      { id: 'prof-portfolio', label: 'Portfolio URL', re: /\b(?:portfolio\s+url|github\s+url|portfolio|github)\s+(https?:\/\/\S+)/i },
+      { id: 'prof-bio', label: 'Bio', re: /\b(?:bio|summary|about)\s+(.+)/i },
+    ];
+    const hasProfileHint = /\b(profile|mera naam|my name|meri location|meri skills|target role|notice period|expected ctc|resume link|linkedin url|portfolio url)\b/i.test(text);
+    if (!hasProfileHint) return updates;
+
+    for (const clause of clauses) {
+      if (/\b(phone|number)\b/i.test(clause)) {
+        const ph = extractSpokenPhone(clause);
+        if (ph) {
+          updates.push({ id: 'prof-phone', label: 'Phone', value: ph });
+          continue;
+        }
+      }
+      if (/\b(email|mail)\b/i.test(clause)) {
+        const em = extractSpokenEmail(clause);
+        if (em) {
+          updates.push({ id: 'prof-email', label: 'Email', value: em });
+          continue;
+        }
+      }
+      for (const r of rules) {
+        const m = clause.match(r.re);
+        if (!m || !m[1]) continue;
+        let val = m[1]
+          .replace(/\b(?:set\s+karo|kar\s+do|karo|krdo|kardo|rakh\s+do|rakho|update\s+karo|save\s+karo|likh\s+do|likho|add\s+karo|daal\s+do|dalo|change\s+karo|me|mein)\b\s*$/gi, '')
+          .replace(/^(?:is|hai|ko|:|=)\s+/i, '')
+          .trim();
+        if (val && !/\b(kholo|jao|jaa|open|show|dikhao|section|page|tab)\b/i.test(val)) {
+          updates.push({ id: r.id, label: r.label, value: val });
+          break;
+        }
+      }
+    }
+    return updates;
+  }
+
   async function runPendingVoiceAction(action) {
-    if (!action) return;
+    if (!action) return '';
     if (action.type === 'delete_job' && action.job) {
       try {
         await api(`/api/jobs/log/${encodeURIComponent(action.job.dedupe_key)}/`, { method: 'DELETE' });
         await loadTracker(false);
         const extra = action.job.n8n_row_id ? ' Note: ye n8n sheet mein bhi hai, sync hone par wapas aa sakti hai jab tak n8n se na hatao.' : '';
-        speakAndContinue(`${action.job.company} ki ${action.job.title} job delete kar di hai.${extra}`);
+        return `${action.job.company} ki ${action.job.title} job delete kar di hai.${extra}`;
       } catch (err) {
-        speakAndContinue(`Delete nahi hua: ${err.message}`);
+        return `Delete nahi hua: ${err.message}`;
       }
-      return;
     }
     if (action.type === 'clear_chat') {
       try {
         await api(`/api/assistant/chat/?sessionId=${encodeURIComponent(state.sessionId)}`, { method: 'DELETE' });
         state.messages = [];
         await loadChatHistory();
-        speakAndContinue('Chat history clear kar di hai.');
+        return 'Chat history clear kar di hai.';
       } catch (err) {
-        speakAndContinue(`Chat clear nahi hui: ${err.message}`);
+        return `Chat clear nahi hui: ${err.message}`;
       }
     }
+    return '';
   }
 
-  async function handleVoiceCommand(rawText) {
+  async function executeSiteCommand(rawText, opts = {}) {
     const text = String(rawText || '').trim();
-    if (!text) return;
+    if (!text) return { handled: false };
     const lower = text.toLowerCase();
-    voice.busy = true;
-    voice.lastUserText = text;
-    stopRecognition();
-    stopSpeaking();
-    setVoiceUi('thinking', 'Command chala raha hoon...', text.slice(0, 60));
+    const ok = (reply, extra = {}) => ({ handled: true, reply, ...extra });
 
-    // 0. Handle pending destructive confirmation (delete / clear chat)
+    // 0. Pending destructive confirmation (delete / clear chat)
     if (voice.pendingAction) {
       if (/\b(haan|han|haa|yes|yeah|confirm|pakka|kar do|kardo|krdo|ok|okay|delete karo|delete)\b/.test(lower)) {
         const act = voice.pendingAction;
         voice.pendingAction = null;
-        await runPendingVoiceAction(act);
-        return;
+        return ok(await runPendingVoiceAction(act));
       }
       if (/\b(nahi|nahin|no|cancel|mat|ruko|chodo|rehne do)\b/.test(lower)) {
         voice.pendingAction = null;
-        speakAndContinue('Cancel kar diya, kuch delete nahi hua.');
-        return;
+        return ok('Cancel kar diya, kuch delete nahi hua.');
       }
-      // Unrelated new command clears pending safety gate
       voice.pendingAction = null;
     }
 
-    // 1. Stop / close voice mode (also exits mock interview mode cleanly)
-    if (/^(stop|exit|bye|band karo|band kar|call kaato|chup|close voice|voice band|stop listening|interview band)\b|\b(band karo|call kaato|goodbye)\b/.test(lower)
-      && !/\b(modal|popup|chat|drawer|glassdoor|indeed|naukri|linkedin)\b/.test(lower)) {
+    // 1. Stop / close live voice or switch speaker / language
+    if (opts.fromVoice && /^(stop|exit|bye|band karo|band kar|call kaato|chup|close voice|voice band|stop listening|interview band)\b|\b(band karo|call kaato|goodbye)\b/.test(lower)
+      && !/\b(modal|popup|chat|drawer|glassdoor|indeed|naukri|linkedin|speaker)\b/.test(lower)) {
       const byeMsg = voice.interviewJob
         ? 'Mock interview complete! All the best — chat mein saare Q&A save hain.'
         : 'Theek hai, live voice mode band kar raha hoon. Jab zaroorat ho Live button daba dena!';
       voice.interviewJob = null;
       voice.interviewTurn = 0;
-      setVoiceUi('speaking', 'Bye!', '');
-      speakText(byeMsg, () => stopLiveVoice());
-      return;
+      return ok(byeMsg, { stopAfter: true });
+    }
+    if (/\b(speaker on|awaz on|awaaz on|unmute speaker|sound on)\b/.test(lower)) {
+      setSpeakerEnabled(true);
+      syncLiveUi();
+      return ok('Speaker ON kar diya hai.');
+    }
+    if (/\b(speaker off|speaker band|mute speaker|awaz band|awaaz band|sound off)\b/.test(lower)) {
+      setSpeakerEnabled(false);
+      syncLiveUi();
+      return ok('Speaker mute kar diya hai.');
+    }
+    if (/\b(english me|english mein|language english|switch to english)\b/.test(lower)) {
+      voice.lang = 'en-IN';
+      return ok('Voice language English India set kar di hai.');
+    }
+    if (/\b(hindi me|hindi mein|language hindi|switch to hindi)\b/.test(lower)) {
+      voice.lang = 'hi-IN';
+      return ok('Voice language Hindi set kar di hai.');
+    }
+    if (/\b(live on|live start|live chalu|start live)\b/.test(lower)) {
+      startLiveVoice(opts.fromVoice === true);
+      return ok('Live Voice ON kar diya hai — Mic aur Speaker dono active hain!');
+    }
+    if (/\b(help|kya bol sakta|commands batao|voice commands)\b/.test(lower)) {
+      return ok('Puri site voice ya chat se chala sakte ho: "Profile section me jaa aur mera naam Rahul aur location Una set karo", "HR jobs Delhi dhundo", "Sirf LinkedIn", "Kanban kholo", "Scalewave ka status interview karo", "Scalewave delete karo", "Mock interview", "Match check", ya "Speaker on/off".');
     }
 
-    // 1b. Active Job-Specific Mock Interview Mode
-    if (voice.interviewJob) {
+    // 2. Active Job-Specific Mock Interview Mode (voice only)
+    if (opts.fromVoice && voice.interviewJob) {
       try {
         const res = await api('/api/assistant/voice/', {
           method: 'POST',
@@ -1744,34 +1876,47 @@
           }),
         });
         voice.interviewTurn += 1;
-        speakAndContinue(res.reply || 'Good answer! Next: is role ke liye apni top strength batao.');
+        return ok(res.reply || 'Good answer! Next: is role ke liye apni top strength batao.');
       } catch (err) {
-        speakAndContinue(`Network issue: ${err.message}`);
+        return ok(`Network issue: ${err.message}`);
       }
-      return;
     }
 
-    // 1c. Quick shortcuts for new Pro features (Kanban / List / Match / Mock / Follow-up)
+    // 3. Compound Profile updates (switches to Profile tab + fills ALL mentioned fields + saves DB!)
+    const profUpdates = extractMultiProfileUpdates(text);
+    if (profUpdates.length > 0) {
+      switchTab('profile');
+      for (const u of profUpdates) {
+        const el = document.getElementById(u.id);
+        if (el) {
+          el.value = u.value;
+          flashUpdatedField(el);
+        }
+      }
+      await saveProfile();
+      const summary = profUpdates.map((u) => `${u.label}: "${u.value}"`).join(', ');
+      return ok(`Profile section khol diya hai aur save kar diya — ${summary}.`);
+    }
+
+    // 4. Pro Feature Shortcuts (Kanban / List / Mock Interview / Match JD)
     if (/\b(kanban|board view|kanban board)\b/.test(lower)) {
       switchTab('tracker');
       state.trackerView = 'kanban';
       renderTracker();
-      speakAndContinue('Kanban board khol diya hai. Cards ko drag karke status badal sakte ho.');
-      return;
+      return ok('Kanban board khol diya hai. Cards ko drag karke status badal sakte ho.');
     }
     if (/\b(list view|table view)\b/.test(lower)) {
       switchTab('tracker');
       state.trackerView = 'list';
       renderTracker();
-      speakAndContinue('Tracker list view khol diya hai.');
-      return;
+      return ok('Tracker list view khol diya hai.');
     }
     if (/\b(mock interview|practice interview|interview start|interview lo)\b/.test(lower)) {
       const pool = state.activeTab === 'tracker' ? state.tracked : [...state.lastRenderedJobs, ...state.tracked];
       const target = findVoiceJobMatch(lower, pool) || pool[0];
       if (target) {
         startMockInterview(target);
-        return;
+        return ok(`${target.company} (${target.title}) ka Mock Interview start kar diya hai!`, { skipLog: true, skipSpeak: true });
       }
     }
     if (/\b(match check|match jd|ats score|resume match|cover letter)\b/.test(lower)) {
@@ -1779,146 +1924,69 @@
       const target = findVoiceJobMatch(lower, pool) || pool[0];
       if (target) {
         await openMatchModal(target, false);
-        speakAndContinue(`${target.company} ki ${target.title} job ka ATS Match khol diya hai.`);
-        return;
+        return ok(`${target.company} ki ${target.title} job ka ATS Match khol diya hai.`);
       }
     }
-    if (/\b(english me|english mein|language english|switch to english)\b/.test(lower)) {
-      voice.lang = 'en-IN';
-      speakAndContinue('Voice language English India set kar di hai.');
-      return;
-    }
-    if (/\b(hindi me|hindi mein|language hindi|switch to hindi)\b/.test(lower)) {
-      voice.lang = 'hi-IN';
-      speakAndContinue('Voice language Hindi set kar di hai.');
-      return;
-    }
-    if (/\b(help|kya bol sakta|commands batao|voice commands)\b/.test(lower)) {
-      speakAndContinue('Aap puri site voice se chala sakte ho: Search jaise "HR jobs Delhi dhundo", filter "sirf LinkedIn" ya "Glassdoor hatao", "neeche scroll karo", "Scalewave ka status interview karo", "Scalewave delete karo", "Mera naam Rahul set karo", ya "Chat clear karo".');
-      return;
-    }
 
-    // 2. Scroll / Modal close / Theme commands
+    // 5. Scroll / Modals / Theme
     if (/\b(scroll down|neeche scroll|niche scroll|neeche jao|niche jao|scroll niche)\b/.test(lower)) {
       window.scrollBy({ top: 520, behavior: 'smooth' });
-      speakAndContinue('Neeche scroll kar diya.');
-      return;
+      return ok('Neeche scroll kar diya.');
     }
     if (/\b(scroll up|upar scroll|upar jao|scroll upar)\b/.test(lower)) {
       window.scrollBy({ top: -520, behavior: 'smooth' });
-      speakAndContinue('Upar scroll kar diya.');
-      return;
+      return ok('Upar scroll kar diya.');
     }
     if (/\b(top pe|sabse upar|go to top|back to top)\b/.test(lower)) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      speakAndContinue('Sabse upar le aaya hoon.');
-      return;
+      return ok('Sabse upar le aaya hoon.');
     }
     if (/\b(bottom pe|sabse niche|sabse neeche|go to bottom)\b/.test(lower)) {
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
-      speakAndContinue('Sabse neeche le aaya hoon.');
-      return;
+      return ok('Sabse neeche le aaya hoon.');
     }
     if (/\b(modal band|popup band|close modal|add modal band|form band)\b/.test(lower)) {
       document.getElementById('add-modal')?.classList.add('hidden');
       document.getElementById('apply-modal')?.classList.add('hidden');
-      speakAndContinue('Window band kar di hai.');
-      return;
+      document.getElementById('match-modal')?.classList.add('hidden');
+      document.getElementById('auth-modal')?.classList.add('hidden');
+      return ok('Window band kar di hai.');
     }
     if (/\b(chat band|drawer band|icon mode|popup chhupao|close chat)\b/.test(lower)) {
       closeDrawer();
-      speakAndContinue('Chat chhupa di hai, ab icon mode ON hai.');
-      return;
+      return ok('Chat chhupa di hai, ab icon mode ON hai.');
     }
     if (/\b(dark mode|night mode|dark theme|black mode)\b/.test(lower)) {
       document.documentElement.classList.add('dark');
       localStorage.setItem('jd_theme', 'dark');
       refreshIcons();
-      speakAndContinue('Dark mode on kar diya hai.');
-      return;
+      return ok('Dark mode on kar diya hai.');
     }
     if (/\b(light mode|day mode|white mode|light theme)\b/.test(lower)) {
       document.documentElement.classList.remove('dark');
       localStorage.setItem('jd_theme', 'light');
       refreshIcons();
-      speakAndContinue('Light mode on kar diya hai.');
-      return;
+      return ok('Light mode on kar diya hai.');
     }
 
-    // 3. Clear chat history (safety-confirmed)
+    // 6. Clear chat (safety-confirmed)
     if (/\b(clear chat|chat clear|history delete|chat delete|chat saaf)\b/.test(lower)) {
       voice.pendingAction = { type: 'clear_chat' };
-      speakAndContinue('Pakka poori chat history clear karoon? Haan bolo confirm karne ke liye, ya nahi bolo cancel ke liye.');
-      return;
+      return ok('Pakka poori chat history clear karoon? "Haan" bolo/likho confirm karne ke liye, ya "Nahi" cancel ke liye.');
     }
 
-    // 4. Delete job from Tracker (safety-confirmed)
+    // 7. Delete job (safety-confirmed)
     if (/\b(delete|hata do|hatao|remove|mita do)\b/.test(lower) && !/\b(linkedin|indeed|naukri|glassdoor|filter|chat|history)\b/.test(lower)) {
       const target = findVoiceJobMatch(lower, state.tracked);
       if (!target) {
-        speakAndContinue('Kaunsi job delete karni hai? Company ka naam bolo, jaise "Scalewave delete karo".');
-        return;
+        return ok('Kaunsi job delete karni hai? Company ka naam bolo, jaise "Scalewave delete karo".');
       }
       voice.pendingAction = { type: 'delete_job', job: target };
-      speakAndContinue(`Pakka ${target.company} ki ${target.title} job delete karoon? Haan bolo confirm karne ke liye, ya nahi bolo cancel ke liye.`);
-      return;
+      return ok(`Pakka ${target.company} ki ${target.title} job delete karoon? "Haan" bolo/likho confirm karne ke liye, ya "Nahi" cancel ke liye.`);
     }
 
-    // 5. Modify Profile fields by voice (auto-saves to DB)
-    const profMap = [
-      { re: /\b(?:mera naam|my name|profile name|naam)\s+(?:set karo|karo|rakh do|hai)?\s*(.+?)(?:\s+(?:set karo|karo|rakh do|save karo|update karo))?$/i, id: 'prof-name', label: 'Naam', trigger: /\b(mera naam|my name|profile name)\b/i },
-      { re: /\b(?:target role|mera role|profile role)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-role', label: 'Target role', trigger: /\b(target role|mera role|profile role)\b/i },
-      { re: /\b(?:profile location|meri location|city)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-loc', label: 'Location', trigger: /\b(profile location|meri location)\b/i },
-      { re: /\b(?:skills|meri skills|profile skills)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-skills', label: 'Skills', trigger: /\b(profile skills|meri skills)\b/i },
-      { re: /\b(?:experience|profile experience)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-exp', label: 'Experience', trigger: /\b(profile experience)\b/i },
-      { re: /\b(?:expected ctc|ctc|salary expectation)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-ctc', label: 'Expected CTC', trigger: /\b(expected ctc|profile ctc)\b/i },
-      { re: /\b(?:notice period)\s+(.+?)(?:\s+(?:set karo|karo|rakh do|update karo))?$/i, id: 'prof-notice', label: 'Notice period', trigger: /\b(notice period)\b/i },
-    ];
-    for (const rule of profMap) {
-      if (rule.trigger.test(text)) {
-        const m = text.match(rule.re);
-        const val = (m && m[1] || '').replace(/\b(set karo|karo|krdo|kardo|rakh do|update karo|save karo|me|ko)\b$/i, '').trim();
-        if (val) {
-          switchTab('profile');
-          const el = document.getElementById(rule.id);
-          if (el) el.value = val;
-          await saveProfile();
-          speakAndContinue(`Profile mein ${rule.label} "${val}" save kar diya hai.`);
-          return;
-        }
-      }
-    }
-    if (/\b(profile phone|mera number|mera phone)\b/.test(lower)) {
-      const ph = extractSpokenPhone(text);
-      if (ph) {
-        switchTab('profile');
-        document.getElementById('prof-phone').value = ph;
-        await saveProfile();
-        speakAndContinue(`Profile phone number ${ph} update kar diya hai.`);
-        return;
-      }
-    }
-    if (/\b(profile email|meri email|mera email)\b/.test(lower)) {
-      const em = extractSpokenEmail(text);
-      if (em) {
-        switchTab('profile');
-        document.getElementById('prof-email').value = em;
-        await saveProfile();
-        speakAndContinue(`Profile email ${em} update kar diya hai.`);
-        return;
-      }
-    }
-
-    // 6. Modify / Update a tracked job (status, phone, email, note, or open Edit modal)
-    const statusMap = {
-      applied: 'applied',
-      interview: 'interview',
-      offer: 'offer',
-      rejected: 'rejected',
-      reject: 'rejected',
-      saved: 'saved',
-      save: 'saved',
-    };
+    // 8. Modify / Update a tracked job
+    const statusMap = { applied: 'applied', interview: 'interview', offer: 'offer', rejected: 'rejected', reject: 'rejected', saved: 'saved', save: 'saved' };
     const statusMatch = lower.match(/\b(status|mark|karo|krdo|kardo)\b/) && lower.match(/\b(applied|interview|offer|rejected|reject|saved)\b/);
     if (statusMatch && !/\b(dikhao|filter|page|tab)\b/.test(lower)) {
       const newStatus = statusMap[statusMatch[1]];
@@ -1926,19 +1994,16 @@
       const target = findVoiceJobMatch(lower, pool);
       if (target) {
         await saveJob(target, newStatus);
-        speakAndContinue(`${target.company} ki job ka status "${newStatus}" update kar diya hai.`);
-        return;
+        return ok(`${target.company} ki job ka status "${newStatus}" update kar diya hai.`);
       }
-      speakAndContinue('Kaunsi job ka status badalna hai? Company ka naam bolo.');
-      return;
+      return ok('Kaunsi job ka status badalna hai? Company ka naam bolo.');
     }
     if (/\b(phone|number)\b/.test(lower) && /\b(update|change|set|add|daalo|dalo|karo|krdo|kardo)\b/.test(lower) && !/\b(only phone|filter|profile)\b/.test(lower)) {
       const ph = extractSpokenPhone(text);
       const target = findVoiceJobMatch(lower, state.tracked);
       if (ph && target) {
         await saveJob({ ...target, apply_phone: ph }, target.status || 'saved');
-        speakAndContinue(`${target.company} mein WhatsApp number ${ph} save kar diya hai.`);
-        return;
+        return ok(`${target.company} mein WhatsApp number ${ph} save kar diya hai.`);
       }
     }
     if (/\b(email|mail)\b/.test(lower) && /\b(update|change|set|add|daalo|dalo|karo|krdo|kardo)\b/.test(lower) && !/\b(only email|filter|profile|draft|bhejo|send)\b/.test(lower)) {
@@ -1946,8 +2011,7 @@
       const target = findVoiceJobMatch(lower, state.tracked);
       if (em && target) {
         await saveJob({ ...target, apply_email: em }, target.status || 'saved');
-        speakAndContinue(`${target.company} mein email ${em} save kar diya hai.`);
-        return;
+        return ok(`${target.company} mein email ${em} save kar diya hai.`);
       }
     }
     if (/\bnote\b/.test(lower) && /\b(add|update|set|daalo|dalo|rakho|likho|karo)\b/.test(lower)) {
@@ -1955,46 +2019,40 @@
       const notePart = text.split(/\bnote\b/i)[1]?.replace(/\b(add|update|set|daalo|dalo|rakho|likho|karo|krdo|kardo)\b$/gi, '').trim();
       if (target && notePart) {
         await saveJob({ ...target, reason: notePart }, target.status || 'saved');
-        speakAndContinue(`${target.company} ka note update kar diya: ${notePart}`);
-        return;
+        return ok(`${target.company} ka note update kar diya: ${notePart}`);
       }
     }
     if (/\b(edit karo|modify karo|edit job|open edit)\b/.test(lower)) {
       const target = findVoiceJobMatch(lower, state.tracked);
       if (target) {
         openAddModal(target);
-        speakAndContinue(`${target.company} ka edit form khol diya hai.`);
-        return;
+        return ok(`${target.company} ka edit form khol diya hai.`);
       }
     }
 
-    // 7. Save / Open Mail / Open WhatsApp / Apply for a job
+    // 9. Save / Form submit / Mail / WhatsApp
     if (/\b(save karo|bookmark karo|tracker me daalo|tracker mein daalo)\b/.test(lower) && !/\b(profile|form)\b/.test(lower)) {
       const pool = state.lastRenderedJobs.length ? state.lastRenderedJobs : state.discovered;
       const target = findVoiceJobMatch(lower, pool);
       if (target) {
         await saveJob(target, 'saved');
-        speakAndContinue(`${target.company} ki ${target.title} job save kar di hai.`);
-        return;
+        return ok(`${target.company} ki ${target.title} job save kar di hai.`);
       }
-      speakAndContinue('Kaunsi job save karni hai? Pehle search karo ya company ka naam bolo.');
-      return;
+      return ok('Kaunsi job save karni hai? Pehle search karo ya company ka naam bolo.');
     }
     if (/\b(form save|form submit|submit karo|job save karo)\b/.test(lower) && !document.getElementById('add-modal')?.classList.contains('hidden')) {
       document.getElementById('add-job-form')?.requestSubmit();
-      speakAndContinue('Form submit kar diya hai.');
-      return;
+      return ok('Form submit kar diya hai.');
     }
     if (/\b(mail kholo|email kholo|email draft|mail draft|mail karo)\b/.test(lower) && !/\b(only email|filter)\b/.test(lower)) {
       const pool = state.activeTab === 'tracker' ? state.tracked : [...state.lastRenderedJobs, ...state.tracked];
       const target = findVoiceJobMatch(lower, pool);
       if (target) {
         openApplyModal(target);
-        speakAndContinue(`${target.company} ke liye email draft khol diya hai. Check karke Send dabao.`);
-        return;
+        return ok(`${target.company} ke liye email draft khol diya hai. Check karke Send dabao.`);
       }
     }
-    if (/\b(whatsapp kholo|whatsapp msg|whatsapp message|whatsapp bhejo)\b/.test(lower) && !/\b(queue|tab|page|all|sabko|list)\b/.test(lower)) {
+    if (/\b(whatsapp kholo|whatsapp msg|whatsapp message)\b/.test(lower) && !/\b(queue|tab|page|all|sabko|list)\b/.test(lower)) {
       const pool = state.activeTab === 'tracker' ? state.tracked : [...state.tracked, ...state.lastRenderedJobs];
       const target = findVoiceJobMatch(lower, pool.filter((j) => Boolean(j.apply_phone)));
       if (target) {
@@ -2002,30 +2060,26 @@
         const wa = buildWaUrl(target.apply_phone, draft.waBody);
         if (wa) {
           window.open(wa, '_blank', 'noopener,noreferrer');
-          speakAndContinue(`${target.company} ke WhatsApp par ready message khol diya hai.`);
-          return;
+          return ok(`${target.company} ke WhatsApp par ready message khol diya hai.`);
         }
       }
     }
 
-    // 8. Export CSV / Sync / Add Job modal
+    // 10. Sync / Export / Add Modal
     if (/\b(export csv|download csv|csv download)\b/.test(lower)) {
       window.location.href = '/api/jobs/export/';
-      speakAndContinue('Job tracker ki CSV file download ho rahi hai.');
-      return;
+      return ok('Job tracker ki CSV file download ho rahi hai.');
     }
     if (/\b(sync n8n|sync karo|n8n sync|tracker sync)\b/.test(lower)) {
       await loadTracker(true);
-      speakAndContinue(`Tracker sync ho gaya! Total ${state.counts.total || 0} jobs hain.`);
-      return;
+      return ok(`Tracker sync ho gaya! Total ${state.counts.total || 0} jobs hain.`);
     }
     if (/\b(paste jd|add job|naya job|job add)\b/.test(lower)) {
       openAddModal();
-      speakAndContinue('Add Job window khol di hai. Post paste kar do!');
-      return;
+      return ok('Add Job window khol di hai. Post paste kar do!');
     }
 
-    // 9. Tracker status filter by voice
+    // 11. Tracker status filter
     const trackerFiltMatch = lower.match(/\b(applied|interview|offer|rejected|followup|follow-up|with phone)\b/);
     if (trackerFiltMatch && /\b(dikhao|filter|list|tracker)\b/.test(lower) && !/\b(status|mark|delete)\b/.test(lower)) {
       const key = trackerFiltMatch[1].replace('-', '_');
@@ -2034,35 +2088,29 @@
       const sel = document.getElementById('tracker-status-filter');
       if (sel) sel.value = map[key] || 'all';
       renderTracker();
-      speakAndContinue(`Tracker mein "${key}" jobs filter kar di hain.`);
-      return;
+      return ok(`Tracker mein "${key}" jobs filter kar di hain.`);
     }
 
-    // 10. Discover Contact / Sort / 4-Platform Add/Remove/Select Filters
+    // 12. Discover filters & multi-platform control
     if (/\b(only phone|phone wale|whatsapp wale|number wale jobs)\b/.test(lower)) {
       switchTab('discover');
       const sel = document.getElementById('filter-contact');
       if (sel) sel.value = 'phone';
       renderDiscovered();
-      const cnt = state.lastRenderedJobs.length;
-      speakAndContinue(`Phone number wali ${cnt} jobs filter kar di hain.`);
-      return;
+      return ok(`Phone number wali ${state.lastRenderedJobs.length} jobs filter kar di hain.`);
     }
     if (/\b(only email|email wale|mail wale jobs)\b/.test(lower)) {
       switchTab('discover');
       const sel = document.getElementById('filter-contact');
       if (sel) sel.value = 'email';
       renderDiscovered();
-      const cnt = state.lastRenderedJobs.length;
-      speakAndContinue(`Email wali ${cnt} jobs filter kar di hain.`);
-      return;
+      return ok(`Email wali ${state.lastRenderedJobs.length} jobs filter kar di hain.`);
     }
     if (/\b(all contacts|filter hatao|saari jobs dikhao|reset filter|all 4|saare platforms|saari platforms)\b/.test(lower)) {
       const sel = document.getElementById('filter-contact');
       if (sel) sel.value = 'all';
       setSelectedPlatforms([...CORE_PLATFORMS]);
-      speakAndContinue(`Chaar main platforms — LinkedIn, Indeed, Naukri aur Glassdoor — sab select kar diye hain (${state.lastRenderedJobs.length} jobs).`);
-      return;
+      return ok(`Chaar main platforms — LinkedIn, Indeed, Naukri aur Glassdoor — select kar diye hain (${state.lastRenderedJobs.length} jobs).`);
     }
     const voicePlatformMatches = lower.match(/\b(linkedin|indeed|naukri|glassdoor)\b/g);
     if (voicePlatformMatches && !/\b(post|whatsapp|paste|dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower)) {
@@ -2070,78 +2118,61 @@
       const labels = uniqueKeys.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ');
       switchTab('discover');
       if (/\b(hide|hatao|remove|band|off)\b/.test(lower)) {
-        const next = state.selectedPlatforms.filter((k) => !uniqueKeys.includes(k));
-        setSelectedPlatforms(next, { scroll: true });
-        speakAndContinue(`${labels} hide kar diya hai.`);
-        return;
+        setSelectedPlatforms(state.selectedPlatforms.filter((k) => !uniqueKeys.includes(k)), { scroll: true });
+        return ok(`${labels} hide kar diya hai.`);
       }
       if (/\b(add|bhi|plus|jodo|on|also)\b/.test(lower)) {
-        const next = Array.from(new Set([...state.selectedPlatforms, ...uniqueKeys]));
-        setSelectedPlatforms(next, { scroll: true });
-        speakAndContinue(`${labels} bhi select kar diya hai (${state.lastRenderedJobs.length} jobs).`);
-        return;
+        setSelectedPlatforms(Array.from(new Set([...state.selectedPlatforms, ...uniqueKeys])), { scroll: true });
+        return ok(`${labels} bhi select kar diya hai (${state.lastRenderedJobs.length} jobs).`);
       }
       setSelectedPlatforms(uniqueKeys, { scroll: true });
       const cnt = state.lastRenderedJobs.length;
-      speakAndContinue(cnt
-        ? `Sirf ${labels} select kar diya hai. ${cnt} jobs dikh rahi hain.`
-        : `Abhi ${labels} par koi saved ya live job nahi mili. Alag role search try karo.`);
-      return;
+      return ok(cnt ? `Sirf ${labels} select kar diya hai. ${cnt} jobs dikh rahi hain.` : `Abhi ${labels} par koi saved ya live job nahi mili.`);
     }
     if (/\b(newest|latest jobs|nayi jobs|new jobs)\b/.test(lower) && !/\b(dhundo|search|find)\b/.test(lower)) {
       switchTab('discover');
       const s = document.getElementById('sort-jobs');
       if (s) s.value = 'newest';
       renderDiscovered();
-      speakAndContinue('Jobs ko sabse nayi date ke hisaab se sort kar diya hai.');
-      return;
+      return ok('Jobs ko sabse nayi date ke hisaab se sort kar diya hai.');
     }
     if (/\b(best match|sort score)\b/.test(lower)) {
       switchTab('discover');
       const s = document.getElementById('sort-jobs');
       if (s) s.value = 'score';
       renderDiscovered();
-      speakAndContinue('Jobs ko best match ke hisaab se sort kar diya hai.');
-      return;
+      return ok('Jobs ko best match ke hisaab se sort kar diya hai.');
     }
 
-    // 11. Navigation commands
-    if (/\b(whatsapp queue|whatsapp tab|whatsapp dikhao|whatsapp page|whatsapp kholo)\b/.test(lower)) {
+    // 13. Broad natural Navigation (catches "profile section me jaa", "tracker me jao", "settings kholo", etc.)
+    if (/\b(whatsapp queue|whatsapp tab|whatsapp dikhao|whatsapp page|whatsapp kholo|whatsapp section)\b/.test(lower)) {
       switchTab('whatsapp');
       await loadWhatsAppQueue();
-      const ready = state.waQueue.ready?.length || 0;
-      const skipped = state.waQueue.skipped?.length || 0;
-      speakAndContinue(`WhatsApp Queue khol di hai. ${ready} ready hain aur ${skipped} skipped kyunki number nahi tha.`);
-      return;
+      return ok(`WhatsApp Queue khol di hai. ${state.waQueue.ready?.length || 0} ready hain.`);
     }
     if (/\b(tracker|saved jobs|applied jobs|follow ?up|tracker kholo|list dikhao)\b/.test(lower) && !/\b(whatsapp|apply karo|email)\b/.test(lower)) {
       switchTab('tracker');
       await loadTracker(false);
-      speakAndContinue(`Job Tracker khol diya hai. Total ${state.counts.total || 0} jobs hain, ${state.counts.applied || 0} applied aur ${state.counts.withPhone || 0} mein phone number hai.`);
-      return;
+      return ok(`Job Tracker khol diya hai. Total ${state.counts.total || 0} jobs hain, ${state.counts.applied || 0} applied.`);
     }
-    if (/\b(profile kholo|profile page|settings kholo|profile dikhao)\b/.test(lower)) {
+    if (/\b(profile|settings)\b/.test(lower) && /\b(kholo|jaa|jao|jaye|jaaye|open|dikhao|show|section|page|tab|me|mein|par|pe|le chalo|chalo)\b/.test(lower)) {
       switchTab('profile');
-      speakAndContinue('Profile aur Integrations page khol diya hai.');
-      return;
+      return ok('Profile section khol diya hai! Ab bolo kya update karna hai (jaise "mera naam Satish aur location Una set karo").');
     }
-    if (/\b(discover kholo|home page|jobs page|discover page)\b/.test(lower)) {
+    if (/\b(discover|home|jobs page|discover page|discover section)\b/.test(lower) && /\b(kholo|jaa|jao|open|dikhao|show|page|tab|section|chalo)\b/.test(lower)) {
       switchTab('discover');
-      speakAndContinue('Discover Jobs page khol diya hai.');
-      return;
+      return ok('Discover Jobs page khol diya hai.');
     }
     if (/\b(chat kholo|assistant page|full chat)\b/.test(lower)) {
       switchTab('assistant');
-      speakAndContinue('Full AI Assistant chat khol diya hai.');
-      return;
+      return ok('Full AI Assistant chat khol diya hai.');
     }
     if (/\b(assistant kholo|popup kholo)\b/.test(lower)) {
       openDrawer();
-      speakAndContinue('Assistant chat khol di hai.');
-      return;
+      return ok('Assistant chat khol di hai.');
     }
 
-    // 12. Live search for ANY job role / industry + optional platform + city/remote!
+    // 14. Live search for ANY job role / industry + optional platform + city/remote
     if (/\b(dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower)) {
       const spokenPlatforms = Array.from(new Set(lower.match(/\b(linkedin|indeed|naukri|glassdoor)\b/g) || []));
       const locMatch = lower.match(/\b(?:in|me|mein)\s+(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una|remote|india)\b/)
@@ -2161,26 +2192,57 @@
       await searchJobs();
       const cnt = state.lastRenderedJobs.length;
       const top = state.lastRenderedJobs[0];
-      const msg = top
-        ? `${q || 'jobs'} ke liye ${cnt} jobs mil gayi! Top match hai ${top.title} at ${top.company}.`
-        : `${q || 'jobs'} ke liye abhi selected platforms par koi job nahi mili.`;
-      speakAndContinue(msg);
+      return ok(top ? `${q || 'jobs'} ke liye ${cnt} jobs mil gayi! Top match hai ${top.title} at ${top.company}.` : `${q || 'jobs'} ke liye abhi selected platforms par koi job nahi mili.`);
+    }
+
+    return { handled: false };
+  }
+
+  async function handleVoiceCommand(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return;
+    voice.busy = true;
+    voice.lastUserText = text;
+    stopRecognition();
+    stopSpeaking();
+    setVoiceUi('thinking', 'Command chala raha hoon...', text.slice(0, 60));
+
+    const cmdRes = await executeSiteCommand(text, { fromVoice: true });
+    if (cmdRes && cmdRes.handled) {
+      if (cmdRes.stopAfter) {
+        setVoiceUi('speaking', 'Bye!', '');
+        if (state.ttsEnabled) speakText(cmdRes.reply, () => stopLiveVoice());
+        else stopLiveVoice();
+        return;
+      }
+      if (!cmdRes.skipSpeak) {
+        speakAndContinue(cmdRes.reply, { alreadyLogged: Boolean(cmdRes.skipLog) });
+      } else {
+        voice.busy = false;
+      }
       return;
     }
 
-    // 13. Everything else goes straight to live n8n ai Career assistant (gpt-6.1-terra)!
+    // Fallback: Live n8n ai Career assistant (gpt-6.1-terra)
     voice.lastUserText = '';
-    const reply = await sendAssistantMessage(text, { skipTts: true });
+    const reply = await sendAssistantMessage(text, { skipTts: true, skipLocalCmd: true });
     speakAndContinue(reply || 'Done! Screen par reply dekh lo.', { alreadyLogged: true });
   }
 
   function startLiveVoice(collapseChat = true) {
     voice.active = true;
-    voice.muted = false;
+    voice.muted = false; // Mic ALWAYS ON in live mode
     voice.busy = false;
+    setSpeakerEnabled(true); // Speaker ALWAYS ON by default in live mode
     if (collapseChat) {
       document.getElementById('assistant-drawer')?.classList.add('hidden');
     }
+    if (voice.watchdogTimer) clearInterval(voice.watchdogTimer);
+    voice.watchdogTimer = setInterval(() => {
+      if (voice.active && !voice.muted && !voice.busy && voice.mode !== 'speaking' && !voice.rec) {
+        startVoiceListening();
+      }
+    }, 1500);
     syncLiveUi();
     startVoiceListening();
   }
@@ -2189,6 +2251,10 @@
     voice.active = false;
     voice.busy = false;
     voice.lastUserText = '';
+    if (voice.watchdogTimer) {
+      clearInterval(voice.watchdogTimer);
+      voice.watchdogTimer = null;
+    }
     stopRecognition();
     stopSpeaking();
     setVoiceUi('idle', 'Ready', '');
@@ -2564,11 +2630,22 @@
       await loadChatHistory();
       toast('Chat cleared.', 'info');
     });
-    document.getElementById('btn-tts-toggle').addEventListener('click', (e) => {
-      state.ttsEnabled = !state.ttsEnabled;
-      e.currentTarget.innerHTML = `<i data-lucide="${state.ttsEnabled ? 'volume-2' : 'volume-x'}" class="w-3.5 h-3.5"></i><span class="hidden sm:inline">${state.ttsEnabled ? 'TTS On' : 'TTS Off'}</span>`;
-      refreshIcons();
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && voice.active && !voice.muted && !voice.busy && voice.mode !== 'speaking' && !voice.rec) {
+        startVoiceListening();
+      }
     });
+    document.getElementById('btn-drawer-speaker')?.addEventListener('click', () => {
+      setSpeakerEnabled(!state.ttsEnabled);
+      syncLiveUi();
+      toast(state.ttsEnabled ? 'Speaker ON' : 'Speaker muted', 'info');
+    });
+    document.getElementById('btn-tts-toggle').addEventListener('click', () => {
+      setSpeakerEnabled(!state.ttsEnabled);
+      syncLiveUi();
+      toast(state.ttsEnabled ? 'Speaker ON' : 'Speaker muted', 'info');
+    });
+    syncSpeakerButtons();
     initVoiceMic();
   }
 
