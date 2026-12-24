@@ -401,15 +401,35 @@
     return hay.includes('gmail') || hay.includes('auto-imported') || /(?:^|\s)from:\s*[^\s@]+@/.test(hay);
   }
 
+  function extractSenderEmail(job) {
+    if (!job) return '';
+    if (job.sender_email) return String(job.sender_email).trim().toLowerCase();
+    const hay = `${job.reason || ''} ${job.description || ''}`;
+    const m = hay.match(/(?:^|[\s·])from:\s*([^\s@·]+@[^\s@·]+\.[^\s·,;]+)/i);
+    return m ? m[1].trim().toLowerCase() : '';
+  }
+
+  function formatDisplayReason(job) {
+    const raw = String(job?.description || job?.reason || '').trim();
+    if (!raw) return 'Open listing to review full details.';
+    if (/^auto-imported from(?: official)? gmail job alert$/i.test(raw)) {
+      const se = extractSenderEmail(job);
+      return se ? `From: ${se}` : `${job?.source || 'Gmail'} job alert`;
+    }
+    return raw;
+  }
+
   function normalizeTrackedAsJob(t) {
     const fromGmail = isFromGmailJob(t);
+    const senderEmail = extractSenderEmail(t);
     return {
       ...t,
       job_location: t.job_location || 'India',
       posted_at: t.posted_at || t.updated_at || t.created_at || (t.run_date ? `${t.run_date}T09:00:00+05:30` : ''),
       posted_label: t.posted_label || (fromGmail ? 'Gmail Alert' : 'Saved'),
       score: Number(t.score || 0),
-      description: t.description || t.reason || 'Saved in your Job Dhundo tracker.',
+      sender_email: senderEmail,
+      description: formatDisplayReason(t),
       tags: Array.isArray(t.tags) ? t.tags : [],
       matchedSkills: Array.isArray(t.matchedSkills) ? t.matchedSkills : [],
       scamFlags: Array.isArray(t.scamFlags) ? t.scamFlags : [],
@@ -960,7 +980,7 @@
               </div>
             ` : ''}
 
-            <p class="text-xs jd-muted leading-relaxed line-clamp-3">${esc(j.description || 'Open listing to review full details.')}</p>
+            <p class="text-xs jd-muted leading-relaxed line-clamp-3">${esc(formatDisplayReason(j))}</p>
 
             ${j.tags && j.tags.length ? `
               <div class="flex flex-wrap gap-1.5">
@@ -973,9 +993,12 @@
 
             ${(() => {
               const em = safeApplyEmail(j.apply_email);
-              return em || j.apply_phone ? `
-              <div class="flex flex-wrap gap-2 pt-1 text-[11px]">
-                ${em ? `<span class="text-indigo-600 dark:text-indigo-400 font-medium truncate">✉️ ${esc(em)}</span>` : ''}
+              const fromEm = extractSenderEmail(j);
+              const showSender = fromEm && fromEm !== em.toLowerCase();
+              return em || showSender || j.apply_phone ? `
+              <div class="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-[11px]">
+                ${em ? `<span class="text-indigo-600 dark:text-indigo-400 font-medium truncate max-w-full">✉️ ${esc(em)}</span>` : ''}
+                ${showSender ? `<span class="text-sky-600 dark:text-sky-400 font-medium truncate max-w-full">📩 From: ${esc(fromEm)}</span>` : ''}
                 ${j.apply_phone ? `<span class="text-emerald-600 dark:text-emerald-400 font-medium">📱 ${esc(j.apply_phone)}</span>` : ''}
               </div>
             ` : '';
@@ -1174,10 +1197,11 @@
               <span class="font-semibold text-slate-700 dark:text-slate-200">${esc(j.company)}</span>
               <span>${esc(j.job_location || '—')}</span>
               ${safeApplyEmail(j.apply_email) ? `<span class="text-indigo-600 dark:text-indigo-400">✉️ ${esc(safeApplyEmail(j.apply_email))}</span>` : ''}
+              ${extractSenderEmail(j) && extractSenderEmail(j) !== safeApplyEmail(j.apply_email).toLowerCase() ? `<span class="text-sky-600 dark:text-sky-400">📩 From: ${esc(extractSenderEmail(j))}</span>` : ''}
               ${j.apply_phone ? `<span class="text-emerald-600 dark:text-emerald-400 font-semibold">📱 ${esc(j.apply_phone)}</span>` : '<span class="text-amber-600 dark:text-amber-400">No phone yet</span>'}
               ${j.followup_due ? `<span>Follow-up: ${esc(j.followup_due)}</span>` : ''}
             </div>
-            ${j.reason ? `<p class="text-xs jd-muted">${esc(j.reason)}</p>` : ''}
+            ${j.reason && !/^auto-imported from(?: official)? gmail job alert$/i.test(String(j.reason).trim()) ? `<p class="text-xs jd-muted">${esc(j.reason)}</p>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
             <select data-status-key="${esc(j.dedupe_key)}" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
@@ -1411,6 +1435,8 @@
           <div class="mt-2.5 space-y-2">
             ${card.jobs.slice(0, 6).map((j, jIdx) => {
               const mailTo = safeApplyEmail(j.apply_email) || '';
+              const fromEm = extractSenderEmail(j);
+              const showSender = fromEm && fromEm !== mailTo.toLowerCase();
               const waPhone = j.apply_phone || j.hr_phone || '';
               const waHref = waPhone ? buildWaUrl(waPhone, buildDraft(j).waBody) : '';
               const url = safeUrl(j.apply_url);
@@ -1423,7 +1449,7 @@
                     ${fromGm ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 font-semibold text-[10px]">From Gmail</span>' : ''}
                   </div>
                   <div class="jd-muted truncate mt-0.5">${esc(j.company)} · ${esc(j.source)}${j.score ? ` · <b>${j.score}/10</b>` : ''}</div>
-                  ${mailTo || waPhone ? `<div class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 truncate mt-0.5">${mailTo ? `✉️ ${esc(mailTo)}` : ''}${mailTo && waPhone ? ' · ' : ''}${waPhone ? `📱 ${esc(waPhone)}` : ''}</div>` : ''}
+                  ${mailTo || showSender || waPhone ? `<div class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 truncate mt-0.5">${mailTo ? `✉️ ${esc(mailTo)}` : ''}${mailTo && showSender ? ' · ' : ''}${showSender ? `📩 ${esc(fromEm)}` : ''}${(mailTo || showSender) && waPhone ? ' · ' : ''}${waPhone ? `📱 ${esc(waPhone)}` : ''}</div>` : ''}
                 </div>
                 <div class="flex flex-wrap items-center gap-1">
                   ${mailTo ? `<button data-card-mail="${key}-${jIdx}" class="px-2 py-1 rounded-lg border text-[11px] font-semibold" style="border-color: var(--jd-border)">Mail</button>` : ''}

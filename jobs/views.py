@@ -97,6 +97,11 @@ def _is_from_gmail_job(source: str = '', reason: str = '') -> bool:
     return bool('gmail' in hay or 'auto-imported' in hay or 'from:' in str(reason or '').lower())
 
 
+def _extract_sender_email(reason: str = '') -> str:
+    m = re.search(r'(?:^|[\s·])from:\s*([^\s@·]+@[^\s@·]+\.[^\s·,;]+)', str(reason or ''), re.I)
+    return m.group(1).strip().lower() if m else ''
+
+
 def _owner_of(request):
     user = getattr(request, 'user', None)
     return user if (user is not None and user.is_authenticated) else None
@@ -312,12 +317,13 @@ def _build_gmail_discovered_jobs(
             'job_location': j.job_location or 'India',
             'apply_url': j.apply_url,
             'apply_email': sanitize_apply_email(j.apply_email, exclude_emails=own_emails),
+            'sender_email': _extract_sender_email(j.reason),
             'apply_phone': j.apply_phone,
             'source': j.source or ('Gmail Job Alert' if is_gmail else 'Saved'),
             'fromGmail': is_gmail,
             'score': final_score,
             'status': j.status,
-            'reason': j.reason or ('Imported from Gmail job alert' if is_gmail else 'Saved in Job Dhundo tracker'),
+            'reason': j.reason or (f'{j.source} Gmail alert' if is_gmail else 'Saved in Job Dhundo tracker'),
             'description': j.reason or f'{j.title} at {j.company} ({j.source or ("Gmail Alert" if is_gmail else "Saved")})',
             'run_date': j.run_date,
             'posted_at': posted_at,

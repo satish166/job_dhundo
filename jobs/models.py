@@ -59,8 +59,12 @@ class TrackedJob(models.Model):
         return f'{self.company} — {self.title} ({self.status})'
 
     def to_dict(self) -> dict:
+        import re
+
         hay = f'{self.source or ""} {self.reason or ""}'.lower()
         from_gmail = bool('gmail' in hay or 'auto-imported' in hay or 'from:' in (self.reason or '').lower())
+        sm = re.search(r'(?:^|[\s·])from:\s*([^\s@·]+@[^\s@·]+\.[^\s·,;]+)', str(self.reason or ''), re.I)
+        sender_email = sm.group(1).strip().lower() if sm else ''
         return {
             'id': self.id,
             'n8n_row_id': self.n8n_row_id,
@@ -70,6 +74,7 @@ class TrackedJob(models.Model):
             'job_location': self.job_location,
             'apply_url': self.apply_url,
             'apply_email': self.apply_email,
+            'sender_email': sender_email,
             'apply_phone': self.apply_phone,
             'source': self.source,
             'fromGmail': from_gmail,
