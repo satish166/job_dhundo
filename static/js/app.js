@@ -902,7 +902,7 @@
         : !state.liveKeysConfigured
           ? 'Live auto-fetch ke liye free SERPAPI_API_KEY (LinkedIn + Indeed + Naukri + Glassdoor) ya RAPIDAPI_JSEARCH_KEY Vercel Env Vars mein add karo — ya koi bhi job post Paste JD se add kar lo.'
           : 'Alag keyword try karo, location broad rakho (India / Remote), ya baaki platforms select karo.';
-      grid.innerHTML = `<div class="col-span-full jd-card p-10 text-center space-y-3">
+      grid.innerHTML = `<div class="col-span-full jd-card p-6 sm:p-10 text-center space-y-3">
         <div class="font-bold">${esc(title)}</div>
         <p class="text-xs jd-muted max-w-xl mx-auto">${esc(detail)}</p>
         <div class="flex flex-wrap justify-center gap-2 pt-1">
@@ -928,7 +928,7 @@
       const hasScam = j.scamFlags && j.scamFlags.length > 0;
       const postedText = formatPostedIst(j.posted_at, j.posted_label || 'Posted');
       return `
-        <article class="jd-card p-5 flex flex-col justify-between gap-3.5" data-job-idx="${idx}">
+        <article class="jd-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-3.5 min-w-0" data-job-idx="${idx}">
           <div class="space-y-2.5">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
@@ -1160,7 +1160,7 @@
       const waUrl = j.apply_phone ? buildWaUrl(j.apply_phone, draft.waBody) : '';
       const overdue = j.followup_due && j.followup_due <= state.today && !['rejected', 'offer'].includes(j.status);
       return `
-        <div class="jd-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="jd-card p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
           <div class="space-y-1.5 min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <h3 class="font-bold text-sm sm:text-base">${esc(j.title)}</h3>
@@ -1179,7 +1179,7 @@
             </div>
             ${j.reason ? `<p class="text-xs jd-muted">${esc(j.reason)}</p>` : ''}
           </div>
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
             <select data-status-key="${esc(j.dedupe_key)}" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
               ${['saved', 'applied', 'interview', 'offer', 'rejected'].map((s) => `<option value="${s}" ${j.status === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}</option>`).join('')}
             </select>
@@ -1349,8 +1349,8 @@
 
     const skipEl = document.getElementById('wa-skipped-list');
     skipEl.innerHTML = (data.skipped || []).map((s) => `
-      <div class="jd-card p-3.5 flex items-center justify-between gap-2">
-        <div class="min-w-0">
+      <div class="jd-card p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0 flex-1">
           <div class="font-bold text-xs truncate">${esc(s.title)} · ${esc(s.company)}</div>
           <div class="text-[11px] jd-muted">${esc(s.reason)}</div>
         </div>
@@ -1394,8 +1394,8 @@
           <div class="mt-2.5 p-3 rounded-xl border border-emerald-300/70 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-2">
             <div class="text-xs font-bold text-emerald-700 dark:text-emerald-300">WhatsApp Batch Scan: ${card.readyCount || 0} Ready · ${card.skippedCount || 0} Skipped</div>
             ${ready.map((it) => `
-              <div class="p-2.5 rounded-lg jd-surface border flex items-center justify-between gap-2 text-xs" style="border-color: var(--jd-border)">
-                <div class="min-w-0">
+              <div class="p-2.5 rounded-lg jd-surface border flex flex-wrap items-center justify-between gap-2 text-xs" style="border-color: var(--jd-border)">
+                <div class="min-w-0 flex-1">
                   <div class="font-bold truncate">${esc(it.title)} — ${esc(it.company)}</div>
                   <div class="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">${esc(it.displayPhone || it.rawPhone)}</div>
                 </div>
@@ -1417,15 +1417,15 @@
               const fromGm = isFromGmailJob(j);
               return `
               <div class="p-2.5 rounded-xl jd-surface border flex flex-wrap items-center justify-between gap-2 text-xs" style="border-color: var(--jd-border)">
-                <div class="min-w-0 flex-1">
+                <div class="min-w-0 flex-1 basis-[150px]">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="font-bold truncate">${esc(j.title)}</span>
+                    <span class="font-bold max-w-full break-words">${esc(j.title)}</span>
                     ${fromGm ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 font-semibold text-[10px]">From Gmail</span>' : ''}
                   </div>
                   <div class="jd-muted truncate mt-0.5">${esc(j.company)} · ${esc(j.source)}${j.score ? ` · <b>${j.score}/10</b>` : ''}</div>
                   ${mailTo || waPhone ? `<div class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 truncate mt-0.5">${mailTo ? `✉️ ${esc(mailTo)}` : ''}${mailTo && waPhone ? ' · ' : ''}${waPhone ? `📱 ${esc(waPhone)}` : ''}</div>` : ''}
                 </div>
-                <div class="flex items-center gap-1 shrink-0">
+                <div class="flex flex-wrap items-center gap-1">
                   ${mailTo ? `<button data-card-mail="${key}-${jIdx}" class="px-2 py-1 rounded-lg border text-[11px] font-semibold" style="border-color: var(--jd-border)">Mail</button>` : ''}
                   ${waHref ? `<a href="${esc(waHref)}" target="_blank" rel="noopener noreferrer" class="jd-btn-wa px-2 py-1 rounded-lg text-[11px]">WA</a>` : ''}
                   ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="jd-btn-primary px-2.5 py-1 rounded-lg text-[11px]">Apply</a>` : ''}

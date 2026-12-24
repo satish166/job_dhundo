@@ -84,22 +84,22 @@
     <!-- Main Column -->
     <div class="flex-1 lg:pl-64 flex flex-col min-w-0">
       <!-- Top Bar -->
-      <header class="sticky top-0 z-20 jd-surface border-b backdrop-blur-md bg-opacity-90 px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5 min-w-0">
+      <header class="sticky top-0 z-20 jd-surface border-b backdrop-blur-md bg-opacity-90 px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
           <div class="lg:hidden w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white shrink-0">
             <i data-lucide="compass" class="w-4 h-4"></i>
           </div>
           <div class="min-w-0">
-            <h1 id="topbar-title" class="text-base sm:text-lg font-bold truncate leading-tight">Discover Jobs</h1>
-            <p id="topbar-subtitle" class="text-[11px] sm:text-xs jd-muted truncate">Fetch live openings across platforms & apply in 1 click</p>
+            <h1 id="topbar-title" class="text-sm sm:text-lg font-bold truncate leading-tight">Discover Jobs</h1>
+            <p id="topbar-subtitle" class="text-[10px] sm:text-xs jd-muted truncate">Fetch live openings &amp; apply in 1 click</p>
           </div>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button id="btn-open-add-top" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
             Add / Paste Job
           </button>
-          <button id="btn-toggle-drawer" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold jd-btn-primary">
+          <button id="btn-toggle-drawer" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold jd-btn-primary">
             <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
             <span class="hidden sm:inline">Ask Assistant</span>
             <span class="sm:hidden">AI</span>
@@ -112,11 +112,11 @@
       </header>
 
       <!-- Page Body -->
-      <main class="flex-1 p-4 sm:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+      <main class="flex-1 px-2.5 py-3.5 sm:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto min-w-0">
         <!-- TAB 1: DISCOVER -->
-        <section id="tab-discover" class="space-y-6 jd-fade-in">
+        <section id="tab-discover" class="space-y-4 sm:space-y-6 jd-fade-in">
           <!-- Search Hero -->
-          <div class="jd-card p-4 sm:p-6 relative overflow-hidden">
+          <div class="jd-card p-3.5 sm:p-6 relative overflow-hidden">
             <div class="absolute -top-20 -right-20 w-56 h-56 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
             <div class="absolute -bottom-24 -left-16 w-56 h-56 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"></div>
             <div class="relative space-y-4">
@@ -170,39 +170,39 @@
 
           <!-- Sleek 1-Line Filter Bar + Multi-Select Popover -->
           <div id="discover-filter-dock" class="relative z-10 space-y-2">
-            <div class="jd-filter-bar px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="jd-filter-bar px-2.5 py-2.5 sm:px-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 min-w-0">
               <!-- Left: All Filters Dropdown + 4 Instant Portal Chips -->
-              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                 <button type="button" id="btn-platforms-popover" aria-expanded="false"
-                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold jd-btn-primary shadow-sm">
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold jd-btn-primary shadow-sm whitespace-nowrap">
                   <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
                   <span id="platforms-btn-label">All Platforms (18)</span>
                   <i data-lucide="chevron-down" class="w-3.5 h-3.5 opacity-80"></i>
                 </button>
                 <span class="hidden sm:inline-block h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5"></span>
-                <div id="platform-quick-strip" class="flex flex-wrap items-center gap-1.5"></div>
+                <div id="platform-quick-strip" class="flex flex-wrap items-center gap-1.5 min-w-0"></div>
               </div>
 
               <!-- Right: Contact, Sort, Gmail Sync, Result Count & Refresh -->
-              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                <select id="filter-contact" aria-label="Filter by contact" class="jd-input rounded-full px-2.5 py-1.5 text-xs font-semibold">
+              <div class="flex flex-wrap items-center gap-1.5 w-full lg:w-auto min-w-0">
+                <select id="filter-contact" aria-label="Filter by contact" class="jd-input rounded-full px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold flex-1 min-w-[100px] sm:flex-none">
                   <option value="all">All Contacts</option>
                   <option value="phone">Phone / WA</option>
                   <option value="email">Only Email</option>
                   <option value="any">Has Contact</option>
                 </select>
-                <select id="sort-jobs" aria-label="Sort jobs" class="jd-input rounded-full px-2.5 py-1.5 text-xs font-semibold">
+                <select id="sort-jobs" aria-label="Sort jobs" class="jd-input rounded-full px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold flex-1 min-w-[92px] sm:flex-none">
                   <option value="score">Best Match</option>
                   <option value="newest">Newest</option>
                 </select>
                 <button type="button" id="btn-sync-gmail-discover" title="Sync latest Gmail Job Alerts from n8n"
-                  class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-400/40 hover:bg-amber-500/20 transition">
+                  class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-400/40 hover:bg-amber-500/20 transition whitespace-nowrap">
                   <span class="w-1.5 h-1.5 rounded-full bg-amber-500 jd-pulse-dot"></span>
                   <span>Sync Gmail</span>
                 </button>
-                <span id="discover-count-pill" class="text-[11px] font-bold px-2.5 py-1 rounded-full jd-surface-2 border jd-muted" style="border-color: var(--jd-border)">0 jobs</span>
+                <span id="discover-count-pill" class="text-[11px] font-bold px-2 py-1 rounded-full jd-surface-2 border jd-muted whitespace-nowrap ml-auto sm:ml-0" style="border-color: var(--jd-border)">0 jobs</span>
                 <button type="button" id="btn-refresh-live-top" title="Refresh live APIs (bypass cache)"
-                  class="p-1.5 rounded-full border jd-surface-2 jd-muted hover:text-indigo-500 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+                  class="p-1.5 rounded-full border jd-surface-2 jd-muted hover:text-indigo-500 hover:border-indigo-400 transition shrink-0" style="border-color: var(--jd-border)">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
@@ -212,16 +212,16 @@
             <div id="platform-filter-banner" class="hidden"></div>
 
             <!-- Categorized All-Platform Filter Popover -->
-            <div id="platforms-popover" class="hidden absolute left-0 right-0 sm:right-auto sm:w-[680px] max-w-full mt-1 rounded-2xl jd-surface border shadow-2xl shadow-slate-950/25 dark:shadow-black/60 p-4 space-y-3 z-30 jd-fade-in" style="border-color: var(--jd-border)">
+            <div id="platforms-popover" class="hidden absolute left-0 right-0 sm:right-auto sm:w-[680px] max-w-full mt-1 rounded-2xl jd-surface border shadow-2xl shadow-slate-950/25 dark:shadow-black/60 p-3 sm:p-4 space-y-3 z-30 jd-fade-in" style="border-color: var(--jd-border)">
               <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b" style="border-color: var(--jd-border)">
-                <div class="flex flex-wrap items-center gap-1 p-1 rounded-full border jd-surface-2" style="border-color: var(--jd-border)">
+                <div class="flex flex-wrap items-center gap-1 p-1 rounded-2xl sm:rounded-full border jd-surface-2 w-full sm:w-auto" style="border-color: var(--jd-border)">
                   <button type="button" id="btn-select-all-platforms" class="jd-seg-btn active">All 18</button>
                   <button type="button" id="btn-select-top4-platforms" class="jd-seg-btn">Big 4</button>
                   <button type="button" id="btn-select-startups-platforms" class="jd-seg-btn">Startups &amp; Intern</button>
                   <button type="button" id="btn-select-remote-platforms" class="jd-seg-btn">Remote &amp; ATS</button>
                   <button type="button" id="btn-clear-all-platforms" class="jd-seg-btn hover:!text-rose-500">Clear</button>
                 </div>
-                <select id="filter-source" aria-label="Exact source filter" class="jd-input rounded-full px-2.5 py-1 text-[11px] font-semibold max-w-[160px]">
+                <select id="filter-source" aria-label="Exact source filter" class="jd-input rounded-full px-2.5 py-1.5 text-[11px] font-semibold w-full sm:w-auto sm:max-w-[170px]">
                   <option value="all">Exact Source: All</option>
                 </select>
               </div>
@@ -255,13 +255,13 @@
           <div id="tracker-analytics" class="jd-card p-4 space-y-2.5"></div>
           <div id="tracker-followups-banner" class="hidden"></div>
 
-          <div class="jd-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="relative">
+          <div class="jd-card p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <div class="relative w-full sm:w-56 min-w-0">
                 <i data-lucide="search" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2"></i>
-                <input id="tracker-search" type="text" placeholder="Filter company, role, phone..." class="jd-input rounded-xl pl-9 pr-3 py-2 text-xs w-56" />
+                <input id="tracker-search" type="text" placeholder="Filter company, role, phone..." class="jd-input rounded-xl pl-9 pr-3 py-2 text-xs w-full" />
               </div>
-              <select id="tracker-status-filter" class="jd-input rounded-xl px-3 py-2 text-xs font-semibold">
+              <select id="tracker-status-filter" class="jd-input rounded-xl px-3 py-2 text-xs font-semibold flex-1 sm:flex-none min-w-0">
                 <option value="all">All Statuses</option>
                 <option value="saved">Saved</option>
                 <option value="applied">Applied</option>
@@ -300,27 +300,27 @@
 
         <!-- TAB 3: WHATSAPP QUEUE -->
         <section id="tab-whatsapp" class="hidden space-y-5 jd-fade-in">
-          <div class="jd-card p-5 border-l-4 border-l-emerald-500">
+          <div class="jd-card p-3.5 sm:p-5 border-l-4 border-l-emerald-500">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div class="space-y-1">
-                <div class="flex items-center gap-2">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
                   <span class="jd-pill bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
                     <i data-lucide="shield-check" class="w-3 h-3"></i> Zero Ban Risk · Rs 0 Cost
                   </span>
                   <span class="jd-pill bg-slate-100 dark:bg-slate-800 jd-muted">wa.me 1-Click Mode</span>
                 </div>
-                <h2 class="text-xl font-extrabold">WhatsApp Batch Message Queue</h2>
+                <h2 class="text-lg sm:text-xl font-extrabold">WhatsApp Batch Message Queue</h2>
                 <p class="text-xs sm:text-sm jd-muted">
                   Job list mein jinka phone/WhatsApp number (<code class="font-mono">apply_phone</code>) available hai, unke liye auto-cleaned <code class="font-mono">+91</code> numbers, scam checks aur ready messages.
                   WhatsApp Business Cloud API abhi connected nahi hai, isliye click karte hi WhatsApp pre-filled khulta hai — bas Send dabao!
                 </p>
               </div>
-              <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <button id="btn-wa-add-job" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold hover:border-emerald-500 transition" style="border-color: var(--jd-border)">
+              <div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                <button id="btn-wa-add-job" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold hover:border-emerald-500 transition" style="border-color: var(--jd-border)">
                   <i data-lucide="phone-call" class="w-4 h-4 text-emerald-600"></i>
                   Add Job w/ Number
                 </button>
-                <button id="btn-wa-launch-next" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl jd-btn-wa text-xs shadow-sm">
+                <button id="btn-wa-launch-next" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl jd-btn-wa text-xs shadow-sm">
                   <i data-lucide="send" class="w-4 h-4"></i>
                   Launch Next Pending
                 </button>
@@ -328,7 +328,7 @@
             </div>
           </div>
 
-          <div id="wa-stats" class="grid grid-cols-3 gap-3"></div>
+          <div id="wa-stats" class="grid grid-cols-3 gap-2 sm:gap-3"></div>
           <div id="wa-ready-list" class="space-y-3"></div>
 
           <div class="space-y-2.5 pt-2">
@@ -368,23 +368,23 @@
               </div>
             </div>
 
-            <div class="px-4 py-2.5 border-b flex flex-wrap gap-2 jd-surface-2" style="border-color: var(--jd-border)">
-              <button data-prompt="Remote Python Data Science fresher jobs dhundo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">🔍 Jobs dhundo</button>
-              <button data-prompt="Gmail se nayi jobs nikalo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">📩 Sync Gmail</button>
-              <button data-prompt="From Gmail jobs dikhao" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">🏷️ From Gmail</button>
-              <button data-prompt="Best job apply karo mere behalf pe" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">🚀 Best job apply karo</button>
-              <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-emerald-500 transition" style="border-color: var(--jd-border)">💬 Batch WhatsApp scan</button>
-              <button data-prompt="Mere saved jobs aur follow-ups dikhao" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">📋 Follow-ups dikhao</button>
+            <div class="px-3 sm:px-4 py-2 border-b flex flex-wrap gap-1.5 max-h-24 overflow-y-auto jd-scrollbar jd-surface-2" style="border-color: var(--jd-border)">
+              <button data-prompt="Remote Python Data Science fresher jobs dhundo" class="quick-prompt text-[10px] sm:text-[11px] font-semibold px-2 sm:px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">🔍 Jobs dhundo</button>
+              <button data-prompt="Gmail se nayi jobs nikalo" class="quick-prompt text-[10px] sm:text-[11px] font-semibold px-2 sm:px-2.5 py-1 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">📩 Sync Gmail</button>
+              <button data-prompt="From Gmail jobs dikhao" class="quick-prompt text-[10px] sm:text-[11px] font-semibold px-2 sm:px-2.5 py-1 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">🏷️ From Gmail</button>
+              <button data-prompt="Best job apply karo mere behalf pe" class="quick-prompt text-[10px] sm:text-[11px] font-semibold px-2 sm:px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">🚀 Best job apply karo</button>
+              <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[10px] sm:text-[11px] font-semibold px-2 sm:px-2.5 py-1 rounded-full border jd-surface hover:border-emerald-500 transition" style="border-color: var(--jd-border)">💬 Batch WhatsApp scan</button>
+              <button data-prompt="Mere saved jobs aur follow-ups dikhao" class="quick-prompt text-[10px] sm:text-[11px] font-semibold px-2 sm:px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">📋 Follow-ups dikhao</button>
             </div>
 
-            <div id="assistant-messages" class="flex-1 overflow-y-auto jd-scrollbar p-4 sm:p-5 space-y-4"></div>
+            <div id="assistant-messages" class="flex-1 overflow-y-auto jd-scrollbar p-3 sm:p-5 space-y-3 sm:space-y-4"></div>
 
-            <form id="assistant-form" class="p-3 sm:p-4 border-t flex items-center gap-2 jd-surface" style="border-color: var(--jd-border)">
-              <button type="button" id="btn-voice-mic" title="Speak Hindi/English" class="p-2.5 rounded-xl border hover:border-indigo-400 transition shrink-0" style="border-color: var(--jd-border)">
+            <form id="assistant-form" class="p-2.5 sm:p-4 border-t flex items-center gap-1.5 sm:gap-2 jd-surface min-w-0" style="border-color: var(--jd-border)">
+              <button type="button" id="btn-voice-mic" title="Speak Hindi/English" class="p-2 sm:p-2.5 rounded-xl border hover:border-indigo-400 transition shrink-0" style="border-color: var(--jd-border)">
                 <i data-lucide="mic" class="w-4 h-4"></i>
               </button>
-              <input id="assistant-input" type="text" placeholder="Type command e.g. 'best job apply karo' or 'whatsapp msg bhejo'..." class="jd-input flex-1 rounded-xl px-3.5 py-2.5 text-sm" />
-              <button type="submit" class="jd-btn-primary rounded-xl px-4 py-2.5 text-sm inline-flex items-center gap-1.5 shrink-0">
+              <input id="assistant-input" type="text" placeholder="Ask or type command..." class="jd-input min-w-0 flex-1 rounded-xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-sm" />
+              <button type="submit" class="jd-btn-primary rounded-xl px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0">
                 <i data-lucide="send" class="w-4 h-4"></i>
                 <span class="hidden sm:inline">Send</span>
               </button>
@@ -503,7 +503,7 @@
   </div>
 
   <!-- Mobile Bottom Nav -->
-  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 jd-surface border-t px-2 py-1.5 grid grid-cols-5">
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 jd-surface border-t px-1 sm:px-2 py-1 grid grid-cols-5">
     <button data-tab="discover" class="jd-mobile-nav-btn active">
       <i data-lucide="search" class="w-5 h-5"></i>
       <span>Discover</span>
@@ -527,8 +527,8 @@
   </nav>
 
   <!-- Corner Floating AI Assistant Chat Popup (opens right above button, no sidebar overlay) -->
-  <section id="assistant-drawer" aria-label="AI Career Assistant Chat" class="hidden fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-50 w-[370px] max-w-[calc(100vw-2rem)] h-[520px] max-h-[calc(100dvh-7rem)] rounded-3xl jd-surface border flex flex-col overflow-hidden shadow-2xl shadow-slate-950/30 jd-fade-in" style="border-color: var(--jd-border)">
-    <div class="px-4 py-3 border-b flex items-center justify-between gap-2 jd-surface-2" style="border-color: var(--jd-border)">
+  <section id="assistant-drawer" aria-label="AI Career Assistant Chat" class="hidden fixed bottom-16 right-2 sm:bottom-20 sm:right-4 lg:bottom-6 lg:right-6 z-50 w-[calc(100vw-1rem)] sm:w-[370px] h-[500px] max-h-[calc(100dvh-6rem)] rounded-3xl jd-surface border flex flex-col overflow-hidden shadow-2xl shadow-slate-950/30 jd-fade-in" style="border-color: var(--jd-border)">
+    <div class="px-3 sm:px-4 py-3 border-b flex items-center justify-between gap-2 jd-surface-2" style="border-color: var(--jd-border)">
       <div class="flex items-center gap-2.5 min-w-0">
         <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white shrink-0">
           <i data-lucide="bot" class="w-4 h-4"></i>
@@ -563,13 +563,13 @@
       <button data-prompt="From Gmail jobs dikhao" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">From Gmail</button>
       <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-emerald-400 transition" style="border-color: var(--jd-border)">WhatsApp all #</button>
     </div>
-    <div id="drawer-messages" class="flex-1 overflow-y-auto jd-scrollbar p-3.5 space-y-3"></div>
-    <form id="drawer-form" class="p-3 border-t flex items-center gap-2" style="border-color: var(--jd-border)">
+    <div id="drawer-messages" class="flex-1 overflow-y-auto jd-scrollbar p-3 sm:p-3.5 space-y-3"></div>
+    <form id="drawer-form" class="p-2.5 sm:p-3 border-t flex items-center gap-1.5 sm:gap-2 min-w-0" style="border-color: var(--jd-border)">
       <button type="button" id="btn-drawer-mic" title="Speak one command" class="p-2 rounded-xl border hover:border-emerald-500 transition shrink-0" style="border-color: var(--jd-border)">
         <i data-lucide="mic" class="w-4 h-4"></i>
       </button>
-      <input id="drawer-input" type="text" placeholder="Ask or type command..." class="jd-input flex-1 rounded-xl px-3 py-2 text-sm" />
-      <button type="submit" class="jd-btn-primary rounded-xl px-3.5 py-2 text-sm">Send</button>
+      <input id="drawer-input" type="text" placeholder="Ask or type command..." class="jd-input min-w-0 flex-1 rounded-xl px-2.5 sm:px-3 py-2 text-sm" />
+      <button type="submit" class="jd-btn-primary rounded-xl px-3 sm:px-3.5 py-2 text-xs sm:text-sm shrink-0">Send</button>
     </form>
   </section>
 
@@ -711,11 +711,11 @@
   </div>
 
   <!-- Fixed Floating AI Assistant Button (click to open corner chat; click Live inside for voice icon) -->
-  <div id="jd-fab-cluster" class="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 flex items-center">
+  <div id="jd-fab-cluster" class="fixed bottom-16 right-2.5 sm:bottom-20 sm:right-4 lg:bottom-6 lg:right-6 z-40 flex items-center">
     <button id="btn-fab-assistant" type="button" aria-label="Open AI Career Assistant"
-      class="flex items-center gap-2.5 pl-3.5 pr-4 py-3 rounded-full jd-btn-primary shadow-2xl shadow-indigo-500/40 ring-1 ring-white/25 hover:scale-105 active:scale-95 transition">
-      <span class="relative flex items-center justify-center w-6 h-6">
-        <i data-lucide="bot" class="w-5 h-5"></i>
+      class="flex items-center gap-2 sm:gap-2.5 pl-3 pr-3.5 sm:pl-3.5 sm:pr-4 py-2.5 sm:py-3 rounded-full jd-btn-primary shadow-2xl shadow-indigo-500/40 ring-1 ring-white/25 hover:scale-105 active:scale-95 transition">
+      <span class="relative flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6">
+        <i data-lucide="bot" class="w-4 h-4 sm:w-5 sm:h-5"></i>
         <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-indigo-600 jd-pulse-dot"></span>
       </span>
       <span class="text-xs sm:text-sm font-bold tracking-tight whitespace-nowrap">AI Assistant</span>
@@ -723,7 +723,7 @@
   </div>
 
   <!-- Live Talking Voice Assistant (Icon-Only Draggable Headset Orb — click to open chat, × to close) -->
-  <div id="voice-floating-orb" class="hidden fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-[55] w-24 h-24 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none group jd-state-idle">
+  <div id="voice-floating-orb" class="hidden fixed bottom-16 right-2.5 sm:bottom-20 sm:right-4 lg:bottom-6 lg:right-6 z-[55] w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none group jd-state-idle">
     <span class="jd-voice-ring jd-voice-ring-1 pointer-events-none" aria-hidden="true"></span>
     <span class="jd-voice-ring jd-voice-ring-2 pointer-events-none" aria-hidden="true"></span>
     <button id="voice-orb" type="button" aria-label="Open live chat · Drag to move" title="Live Voice ON (Click: Chat kholo, Drag: Move)"
