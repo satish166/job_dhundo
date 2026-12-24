@@ -168,48 +168,82 @@
             </div>
           </div>
 
-          <!-- All Platform Multi-Select Filters + Gmail Sync -->
-          <div class="space-y-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="text-sm font-bold flex items-center gap-2">
-                <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-500"></i>
-                All Platform Filters (Tick/Untick Any Platform)
-              </h3>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" id="btn-sync-gmail-discover" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/50 hover:bg-amber-500/25 transition inline-flex items-center gap-1">
-                  <i data-lucide="mail-search" class="w-3 h-3"></i> Sync Gmail Alerts
+          <!-- Sleek 1-Line Filter Bar + Multi-Select Popover -->
+          <div id="discover-filter-dock" class="relative z-10 space-y-2">
+            <div class="jd-filter-bar px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <!-- Left: All Filters Dropdown + 4 Instant Portal Chips -->
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                <button type="button" id="btn-platforms-popover" aria-expanded="false"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold jd-btn-primary shadow-sm">
+                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                  <span id="platforms-btn-label">All Platforms (18)</span>
+                  <i data-lucide="chevron-down" class="w-3.5 h-3.5 opacity-80"></i>
                 </button>
-                <button type="button" id="btn-select-top4-platforms" class="text-[11px] font-bold px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Top 4 Only</button>
-                <button type="button" id="btn-select-all-platforms" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-600 text-white hover:bg-indigo-700 transition">Select All</button>
-                <button type="button" id="btn-clear-all-platforms" class="text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-rose-400 transition" style="border-color: var(--jd-border)">Clear</button>
+                <span class="hidden sm:inline-block h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5"></span>
+                <div id="platform-quick-strip" class="flex flex-wrap items-center gap-1.5"></div>
+              </div>
+
+              <!-- Right: Contact, Sort, Gmail Sync, Result Count & Refresh -->
+              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                <select id="filter-contact" aria-label="Filter by contact" class="jd-input rounded-full px-2.5 py-1.5 text-xs font-semibold">
+                  <option value="all">All Contacts</option>
+                  <option value="phone">Phone / WA</option>
+                  <option value="email">Only Email</option>
+                  <option value="any">Has Contact</option>
+                </select>
+                <select id="sort-jobs" aria-label="Sort jobs" class="jd-input rounded-full px-2.5 py-1.5 text-xs font-semibold">
+                  <option value="score">Best Match</option>
+                  <option value="newest">Newest</option>
+                </select>
+                <button type="button" id="btn-sync-gmail-discover" title="Sync latest Gmail Job Alerts from n8n"
+                  class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-400/40 hover:bg-amber-500/20 transition">
+                  <span class="w-1.5 h-1.5 rounded-full bg-amber-500 jd-pulse-dot"></span>
+                  <span>Sync Gmail</span>
+                </button>
+                <span id="discover-count-pill" class="text-[11px] font-bold px-2.5 py-1 rounded-full jd-surface-2 border jd-muted" style="border-color: var(--jd-border)">0 jobs</span>
+                <button type="button" id="btn-refresh-live-top" title="Refresh live APIs (bypass cache)"
+                  class="p-1.5 rounded-full border jd-surface-2 jd-muted hover:text-indigo-500 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                </button>
               </div>
             </div>
-            <div id="platform-launchers" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2"></div>
+
+            <!-- Active Filter Chips Strip (only appears when filtering/searching) -->
+            <div id="platform-filter-banner" class="hidden"></div>
+
+            <!-- Categorized All-Platform Filter Popover -->
+            <div id="platforms-popover" class="hidden absolute left-0 right-0 sm:right-auto sm:w-[680px] max-w-full mt-1 rounded-2xl jd-surface border shadow-2xl shadow-slate-950/25 dark:shadow-black/60 p-4 space-y-3 z-30 jd-fade-in" style="border-color: var(--jd-border)">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b" style="border-color: var(--jd-border)">
+                <div class="flex flex-wrap items-center gap-1 p-1 rounded-full border jd-surface-2" style="border-color: var(--jd-border)">
+                  <button type="button" id="btn-select-all-platforms" class="jd-seg-btn active">All 18</button>
+                  <button type="button" id="btn-select-top4-platforms" class="jd-seg-btn">Big 4</button>
+                  <button type="button" id="btn-select-startups-platforms" class="jd-seg-btn">Startups &amp; Intern</button>
+                  <button type="button" id="btn-select-remote-platforms" class="jd-seg-btn">Remote &amp; ATS</button>
+                  <button type="button" id="btn-clear-all-platforms" class="jd-seg-btn hover:!text-rose-500">Clear</button>
+                </div>
+                <select id="filter-source" aria-label="Exact source filter" class="jd-input rounded-full px-2.5 py-1 text-[11px] font-semibold max-w-[160px]">
+                  <option value="all">Exact Source: All</option>
+                </select>
+              </div>
+
+              <!-- 3-Column Clean Grouped Checklists -->
+              <div id="platform-launchers" class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-h-[55vh] overflow-y-auto jd-scrollbar pr-1"></div>
+
+              <!-- Popover Footer: Phone Post Links + Live Feed Status + Done -->
+              <div class="pt-2.5 border-t flex flex-wrap items-center justify-between gap-2" style="border-color: var(--jd-border)">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <div id="platform-phone-links" class="flex flex-wrap items-center gap-1.5"></div>
+                  <button type="button" id="btn-toggle-feed-details" class="text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface-2 jd-muted hover:text-indigo-500 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
+                    <i data-lucide="activity" class="w-3 h-3 text-emerald-500"></i>
+                    <span id="feed-summary-text">Live Feeds</span>
+                  </button>
+                </div>
+                <button type="button" id="btn-close-platforms-popover" class="px-4 py-1.5 rounded-full jd-btn-primary text-xs">Done</button>
+              </div>
+              <div id="source-badges" class="hidden pt-1 flex flex-wrap items-center gap-1.5"></div>
+            </div>
             <div id="live-key-notice" class="hidden"></div>
           </div>
-
-          <!-- Feed Source Status + Filters -->
-          <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-            <div id="source-badges" class="flex flex-wrap items-center gap-1.5"></div>
-            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-              <select id="filter-contact" aria-label="Filter by contact" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
-                <option value="all">All Contacts</option>
-                <option value="phone">Only Phone / WhatsApp</option>
-                <option value="email">Only Email</option>
-                <option value="any">Has Email or Phone</option>
-              </select>
-              <select id="filter-source" aria-label="Filter by source" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
-                <option value="all">All Sources</option>
-              </select>
-              <select id="sort-jobs" aria-label="Sort jobs" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
-                <option value="score">Sort: Best Match</option>
-                <option value="newest">Sort: Newest</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- Active In-App Platform Filter Banner -->
-          <div id="platform-filter-banner" class="hidden"></div>
 
           <!-- Results Grid -->
           <div id="discover-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
@@ -234,7 +268,9 @@
                 <option value="interview">Interview</option>
                 <option value="offer">Offer</option>
                 <option value="rejected">Rejected</option>
+                <option value="from_gmail">From Gmail Alerts</option>
                 <option value="with_phone">Has WhatsApp / Phone</option>
+                <option value="with_email">Has Email</option>
                 <option value="followup_due">Follow-up Due</option>
               </select>
               <div class="inline-flex rounded-xl border p-0.5 jd-surface-2" style="border-color: var(--jd-border)">
@@ -334,6 +370,8 @@
 
             <div class="px-4 py-2.5 border-b flex flex-wrap gap-2 jd-surface-2" style="border-color: var(--jd-border)">
               <button data-prompt="Remote Python Data Science fresher jobs dhundo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">🔍 Jobs dhundo</button>
+              <button data-prompt="Gmail se nayi jobs nikalo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">📩 Sync Gmail</button>
+              <button data-prompt="From Gmail jobs dikhao" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">🏷️ From Gmail</button>
               <button data-prompt="Best job apply karo mere behalf pe" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">🚀 Best job apply karo</button>
               <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-emerald-500 transition" style="border-color: var(--jd-border)">💬 Batch WhatsApp scan</button>
               <button data-prompt="Mere saved jobs aur follow-ups dikhao" class="quick-prompt text-[11px] font-semibold px-2.5 py-1.5 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">📋 Follow-ups dikhao</button>
@@ -521,6 +559,8 @@
     </div>
     <div class="px-3 py-2 border-b flex flex-wrap gap-1.5 jd-surface-2" style="border-color: var(--jd-border)">
       <button data-prompt="Best job apply karo mere behalf pe" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Best job apply</button>
+      <button data-prompt="Gmail se nayi jobs nikalo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">Sync Gmail</button>
+      <button data-prompt="From Gmail jobs dikhao" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-amber-400 transition" style="border-color: var(--jd-border)">From Gmail</button>
       <button data-prompt="Job list me jiska number available hai unko WhatsApp msg bhejo" class="quick-prompt text-[11px] font-semibold px-2.5 py-1 rounded-full border jd-surface hover:border-emerald-400 transition" style="border-color: var(--jd-border)">WhatsApp all #</button>
     </div>
     <div id="drawer-messages" class="flex-1 overflow-y-auto jd-scrollbar p-3.5 space-y-3"></div>

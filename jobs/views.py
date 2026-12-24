@@ -22,12 +22,14 @@ from .services.n8n_client import (
     get_integration_status,
     is_n8n_configured,
     n8n_chat,
+    n8n_delete_job,
     n8n_list_jobs,
     n8n_send_email,
+    n8n_sync_gmail,
     n8n_upsert_job,
     n8n_voice_chat,
 )
-from .services.platforms import parse_selected_platforms, search_all_platforms
+from .services.platforms import ALL_PLATFORM_KEYS, PLATFORM_META, _parse_posted_ts, parse_selected_platforms, search_all_platforms
 from .services.pro_tools import (
     analyze_jd_match,
     build_local_interview_reply,
@@ -39,16 +41,59 @@ from .services.utils import (
     build_mailto_url,
     build_whatsapp_url,
     clean_whatsapp_digits,
+    compute_match_score,
     detect_scam_flags,
+    extract_skills,
     format_phone_display,
     make_dedupe_key,
     normalize_status,
     parse_job_post_text,
+    sanitize_apply_email,
     today_ist,
 )
 
 
 SEARCH_CACHE_TTL_HOURS = 6
+DUMMY_TEST_DEDUPE_KEYS = {
+    'test-co|junior-data-analyst-test',
+    'wa-queue-verify-co|python-developer-wa-test',
+}
+
+
+def _own_emails_set(profile_dict: dict | None = None, owner=None) -> set[str]:
+    own = set()
+    for cand in (
+        (profile_dict or {}).get('email'),
+        getattr(owner, 'email', '') if owner is not None else '',
+        os.getenv('DEFAULT_PROFILE_EMAIL', ''),
+    ):
+        s = str(cand or '').strip().lower()
+        if '@' in s:
+            own.add(s)
+    try:
+        for db_em in UserProfile.objects.exclude(email='').values_list('email', flat=True):
+            s = str(db_em or '').strip().lower()
+            if '@' in s:
+                own.add(s)
+    except Exception:
+        pass
+    return own
+
+
+def _is_dummy_test_row(dedupe_key: str, source: str = '', reason: str = '') -> bool:
+    dk = str(dedupe_key or '').strip().lower()
+    src = str(source or '').strip().lower()
+    rsn = str(reason or '').strip().lower()
+    return (
+        dk in DUMMY_TEST_DEDUPE_KEYS
+        or src == 'manual test'
+        or 'execution #17' in rsn
+    )
+
+
+def _is_from_gmail_job(source: str = '', reason: str = '') -> bool:
+    hay = f'{source or ""} {reason or ""}'.lower()
+    return bool('gmail' in hay or 'auto-imported' in hay or 'from:' in str(reason or '').lower())
 
 
 def _owner_of(request):
@@ -93,55 +138,166 @@ def _json_body(request) -> dict:
         return {}
 
 
-def _sync_jobs_from_n8n(owner=None) -> tuple[bool, str | None]:
-    if owner is not None or not is_n8n_configured():
+def _sync_jobs_from_n8n(owner=None, fetch_gmail: bool = False) -> tuple[bool, str | None]:
+    if not is_n8n_configured():
         return False, None
+    # Shared n8n job_hunt_log always syncs into owner=None so both Discover & anonymous Tracker stay populated.
+    target_owner = None if owner is not None else owner
+    sync_warning = None
     try:
-        remote_rows = n8n_list_jobs()
+        if fetch_gmail:
+            try:
+                remote_rows = n8n_sync_gmail()
+            except Exception as gmail_exc:
+                sync_warning = f'Live Gmail pull skipped ({gmail_exc}); synced existing log instead.'
+                remote_rows = n8n_list_jobs()
+        else:
+            remote_rows = n8n_list_jobs()
+
+        profile_dict = _get_profile(owner).to_dict()
+        own_emails = _own_emails_set(profile_dict, owner=owner)
+        _jobs_qs(target_owner).filter(dedupe_key__in=DUMMY_TEST_DEDUPE_KEYS).delete()
+        _jobs_qs(target_owner).filter(source__iexact='Manual Test').delete()
+
         for r in remote_rows:
             title = str(r.get('title') or '').strip()
             company = str(r.get('company') or '').strip()
             dedupe_key = str(r.get('dedupe_key') or make_dedupe_key(company, title)).lower().strip()
-            if not dedupe_key:
+            reason = str(r.get('reason') or '').strip()
+            source = str(r.get('source') or 'n8n').strip()
+            if not dedupe_key or _is_dummy_test_row(dedupe_key, source, reason):
                 continue
-            existing = _jobs_qs(None).filter(dedupe_key=dedupe_key).first()
+            job_location = str(r.get('job_location') or '').strip()
+            clean_email = sanitize_apply_email(r.get('apply_email'), exclude_emails=own_emails)
+            raw_score = r.get('score')
+            try:
+                parsed_score = int(raw_score) if raw_score is not None else 0
+            except (TypeError, ValueError):
+                parsed_score = 0
+            if parsed_score <= 0:
+                parsed_score, _ = compute_match_score(f'{company} {job_location} {reason}', title, profile_dict)
+
+            run_date = str(r.get('run_date') or str(r.get('createdAt') or '')[:10] or today_ist()).strip()
+            incoming_status = normalize_status(r.get('status'))
+            existing = _jobs_qs(target_owner).filter(dedupe_key=dedupe_key).first()
             if existing:
                 existing.title = title or existing.title
                 existing.company = company or existing.company
-                existing.job_location = str(r.get('job_location') or existing.job_location)
+                existing.job_location = job_location or existing.job_location
                 existing.apply_url = str(r.get('apply_url') or existing.apply_url)
-                existing.apply_email = str(r.get('apply_email') or existing.apply_email)
+                existing.apply_email = clean_email or sanitize_apply_email(existing.apply_email, exclude_emails=own_emails)
                 if str(r.get('apply_phone') or '').strip():
                     existing.apply_phone = str(r.get('apply_phone')).strip()
-                existing.source = str(r.get('source') or existing.source)
-                existing.score = int(r.get('score') if r.get('score') is not None else existing.score)
-                existing.status = normalize_status(r.get('status') or existing.status)
-                existing.reason = str(r.get('reason') or existing.reason)
-                existing.run_date = str(r.get('run_date') or existing.run_date)
+                existing.source = source or existing.source
+                existing.score = existing.score if existing.score > parsed_score else parsed_score
+                if not (incoming_status == 'saved' and existing.status in ('applied', 'interview', 'offer', 'rejected')):
+                    existing.status = incoming_status
+                existing.reason = reason or existing.reason
+                existing.run_date = run_date or existing.run_date
                 existing.followup_due = str(r.get('followup_due') or existing.followup_due)
                 existing.n8n_row_id = r.get('id') if isinstance(r.get('id'), int) else existing.n8n_row_id
                 existing.save()
             else:
                 TrackedJob.objects.create(
-                    owner=None,
+                    owner=target_owner,
                     dedupe_key=dedupe_key,
                     title=title or 'Untitled Role',
                     company=company or 'Unknown Company',
-                    job_location=str(r.get('job_location') or ''),
+                    job_location=job_location,
                     apply_url=str(r.get('apply_url') or ''),
-                    apply_email=str(r.get('apply_email') or ''),
+                    apply_email=clean_email,
                     apply_phone=str(r.get('apply_phone') or ''),
-                    source=str(r.get('source') or 'n8n'),
-                    score=int(r.get('score') or 0),
-                    status=normalize_status(r.get('status')),
-                    reason=str(r.get('reason') or ''),
-                    run_date=str(r.get('run_date') or today_ist()),
+                    source=source,
+                    score=parsed_score,
+                    status=incoming_status,
+                    reason=reason,
+                    run_date=run_date,
                     followup_due=str(r.get('followup_due') or ''),
                     n8n_row_id=r.get('id') if isinstance(r.get('id'), int) else None,
                 )
-        return True, None
+        return True, sync_warning
     except Exception as exc:
         return False, str(exc)
+
+
+def _tracked_platform_key(source_text: str, url_text: str) -> str:
+    src_l = (source_text or '').lower()
+    url_l = (url_text or '').lower()
+    for key, meta in PLATFORM_META.items():
+        if key == 'gmail':
+            continue
+        if key in src_l or any(d in url_l for d in meta['domains']):
+            return key
+    return 'gmail'
+
+
+def _build_gmail_discovered_jobs(
+    query: str,
+    location: str,
+    profile: dict,
+    allowed_platforms: list[str],
+    owner=None,
+    gmail_only: bool = False,
+) -> list[dict]:
+    pool: dict[str, TrackedJob] = {}
+    for job in _jobs_qs(None).order_by('-updated_at', '-id'):
+        pool[job.dedupe_key.lower()] = job
+    if owner is not None:
+        for job in _jobs_qs(owner).order_by('-updated_at', '-id'):
+            pool[job.dedupe_key.lower()] = job
+
+    q_clean = (query or '').strip().lower()
+    q_tokens = [] if q_clean in ('', 'jobs', 'all') else [t for t in re.split(r'[^a-z0-9]+', q_clean) if len(t) >= 2]
+    loc_clean = (location or '').strip().lower()
+    own_emails = _own_emails_set(profile, owner=owner)
+
+    results = []
+    for j in pool.values():
+        if _is_dummy_test_row(j.dedupe_key, j.source, j.reason):
+            continue
+        is_gmail = _is_from_gmail_job(j.source, j.reason)
+        if gmail_only and not is_gmail:
+            continue
+        pkey = _tracked_platform_key(j.source, j.apply_url)
+        if pkey not in allowed_platforms and 'gmail' not in allowed_platforms:
+            continue
+        hay = f'{j.title} {j.company} {j.job_location} {j.reason} {j.source}'.lower()
+        if q_tokens and not any(tok in hay for tok in q_tokens):
+            continue
+        if loc_clean and loc_clean not in ('india', 'all', 'anywhere', 'remote') and loc_clean not in hay and 'india' not in (j.job_location or '').lower() and 'remote' not in hay:
+            continue
+
+        score, matched = compute_match_score(f'{j.company} {j.job_location} {j.reason}', j.title, profile)
+        final_score = max(int(j.score or 0), score)
+        skills = matched or extract_skills(f'{j.title} {j.reason}')[:8]
+        posted_at = (
+            j.updated_at.isoformat() if j.updated_at
+            else (j.created_at.isoformat() if j.created_at else (f'{j.run_date}T09:00:00+05:30' if j.run_date else ''))
+        )
+        results.append({
+            'id': f'gmail-log-{j.id}' if is_gmail else f'tracker-log-{j.id}',
+            'dedupe_key': j.dedupe_key,
+            'title': j.title,
+            'company': j.company,
+            'job_location': j.job_location or 'India',
+            'apply_url': j.apply_url,
+            'apply_email': sanitize_apply_email(j.apply_email, exclude_emails=own_emails),
+            'apply_phone': j.apply_phone,
+            'source': j.source or ('Gmail Job Alert' if is_gmail else 'Saved'),
+            'fromGmail': is_gmail,
+            'score': final_score,
+            'status': j.status,
+            'reason': j.reason or ('Imported from Gmail job alert' if is_gmail else 'Saved in Job Dhundo tracker'),
+            'description': j.reason or f'{j.title} at {j.company} ({j.source or ("Gmail Alert" if is_gmail else "Saved")})',
+            'run_date': j.run_date,
+            'posted_at': posted_at,
+            'posted_label': 'Gmail Alert' if is_gmail else 'Saved',
+            'matchedSkills': skills,
+            'tags': skills[:4],
+            'scamFlags': detect_scam_flags(f'{j.title} {j.reason}'),
+            'syncedFromGmail': is_gmail,
+        })
+    return results
 
 
 def _build_whatsapp_queue_payload(profile_dict: dict, owner=None) -> dict:
@@ -349,44 +505,75 @@ def api_jobs_search(request):
     platforms_key = ','.join(sorted(platforms_list))
     cache_key = f'{(q or "jobs").lower()[:120]}|{location.lower()[:60]}|{int(fresher)}|{platforms_key}'
 
+    if is_n8n_configured() and (refresh or _jobs_qs(None).count() <= 5):
+        _sync_jobs_from_n8n(owner, fetch_gmail=False)
+
+    cached = False
+    cached_age_min = 0
+    payload = None
     if not refresh:
         cutoff = timezone.now() - timedelta(hours=SEARCH_CACHE_TTL_HOURS)
         entry = SearchCache.objects.filter(cache_key=cache_key, updated_at__gte=cutoff).first()
         if entry and isinstance(entry.payload_json, dict) and entry.payload_json.get('jobs') is not None:
-            age_min = max(0, int((timezone.now() - entry.updated_at).total_seconds() // 60))
-            return JsonResponse({
-                'ok': True,
-                'query': q,
-                'location': location,
-                'fresher': fresher,
-                'cached': True,
-                'cachedAgeMinutes': age_min,
-                'cacheTtlHours': SEARCH_CACHE_TTL_HOURS,
-                **entry.payload_json,
-            })
+            cached = True
+            cached_age_min = max(0, int((timezone.now() - entry.updated_at).total_seconds() // 60))
+            payload = dict(entry.payload_json)
 
-    result = search_all_platforms(q, location, fresher, profile, selected_platforms=platforms_list)
-    has_error = any(s.get('status') == 'error' for s in result.get('sources', []))
-    if result.get('liveKeysConfigured') and not has_error:
-        SearchCache.objects.update_or_create(
-            cache_key=cache_key,
-            defaults={
-                'query': q[:200],
-                'location': location[:120],
-                'fresher': fresher,
-                'platforms': platforms_key[:120],
-                'payload_json': result,
-            },
-        )
+    if payload is None:
+        result = search_all_platforms(q, location, fresher, profile, selected_platforms=platforms_list)
+        has_error = any(s.get('status') == 'error' for s in result.get('sources', []))
+        if result.get('liveKeysConfigured') and not has_error:
+            SearchCache.objects.update_or_create(
+                cache_key=cache_key,
+                defaults={
+                    'query': q[:200],
+                    'location': location[:120],
+                    'fresher': fresher,
+                    'platforms': platforms_key[:120],
+                    'payload_json': result,
+                },
+            )
+        payload = result
+
+    gmail_jobs = _build_gmail_discovered_jobs(q, location, profile, platforms_list, owner=owner)
+    merged_by_key: dict[str, dict] = {}
+    for job in payload.get('jobs', []):
+        dk = str(job.get('dedupe_key') or '').lower()
+        if dk:
+            merged_by_key[dk] = job
+    gmail_added = 0
+    for gj in gmail_jobs:
+        dk = str(gj.get('dedupe_key') or '').lower()
+        if dk and dk not in merged_by_key:
+            merged_by_key[dk] = gj
+            gmail_added += 1
+
+    merged_jobs = sorted(
+        merged_by_key.values(),
+        key=lambda j: (int(j.get('score') or 0), _parse_posted_ts(j.get('posted_at'))),
+        reverse=True,
+    )
+    gmail_only_count = sum(1 for j in gmail_jobs if j.get('fromGmail'))
+    sources = list(payload.get('sources', []))
+    sources.insert(0, {
+        'name': 'Gmail / n8n Alerts',
+        'count': gmail_only_count,
+        'status': 'ok' if (gmail_only_count or is_n8n_configured()) else 'optional_unconfigured',
+    })
+
     return JsonResponse({
         'ok': True,
         'query': q,
         'location': location,
         'fresher': fresher,
-        'cached': False,
-        'cachedAgeMinutes': 0,
+        'cached': cached,
+        'cachedAgeMinutes': cached_age_min,
         'cacheTtlHours': SEARCH_CACHE_TTL_HOURS,
-        **result,
+        'jobs': merged_jobs,
+        'sources': sources,
+        'launchers': payload.get('launchers', []),
+        'selectedPlatforms': payload.get('selectedPlatforms', platforms_list),
+        'liveKeysConfigured': bool(payload.get('liveKeysConfigured')),
     })
 
 
@@ -472,9 +659,20 @@ def api_jobs_log(request):
         sync_error = None
         synced = False
         if request.GET.get('sync') in ('1', 'true'):
-            synced, sync_error = _sync_jobs_from_n8n(owner)
+            fetch_gmail = request.GET.get('fetch_gmail') in ('1', 'true')
+            synced, sync_error = _sync_jobs_from_n8n(owner, fetch_gmail=fetch_gmail)
         today = today_ist()
-        jobs = [j.to_dict() for j in _jobs_qs(owner)]
+        profile_dict = _get_profile(owner).to_dict()
+        own_emails = _own_emails_set(profile_dict, owner=owner)
+        _jobs_qs(owner).filter(dedupe_key__in=DUMMY_TEST_DEDUPE_KEYS).delete()
+        _jobs_qs(owner).filter(source__iexact='Manual Test').delete()
+        jobs = []
+        for j in _jobs_qs(owner):
+            if _is_dummy_test_row(j.dedupe_key, j.source, j.reason):
+                continue
+            d = j.to_dict()
+            d['apply_email'] = sanitize_apply_email(d.get('apply_email'), exclude_emails=own_emails)
+            jobs.append(d)
         applied_total = sum(1 for j in jobs if j['status'] in ('applied', 'interview', 'offer', 'rejected'))
         responded = sum(1 for j in jobs if j['status'] in ('interview', 'offer'))
         counts = {
@@ -519,13 +717,14 @@ def api_jobs_log(request):
     clean_digits = clean_whatsapp_digits(raw_phone)
     stored_phone = f'+{clean_digits}' if clean_digits else raw_phone
 
+    own_emails = _own_emails_set(_get_profile(owner).to_dict(), owner=owner)
     existing = _jobs_qs(owner).filter(dedupe_key=dedupe_key).first()
     defaults = {
         'title': title[:200],
         'company': company[:160],
         'job_location': str(data.get('job_location') or '').strip()[:180],
         'apply_url': str(data.get('apply_url') or '').strip()[:800],
-        'apply_email': str(data.get('apply_email') or '').strip()[:200],
+        'apply_email': sanitize_apply_email(data.get('apply_email'), exclude_emails=own_emails)[:200],
         'apply_phone': stored_phone[:40],
         'source': str(data.get('source') or 'Job Dhundo Web').strip()[:80],
         'score': max(0, min(10, int(data.get('score') or 0))),
@@ -570,9 +769,15 @@ def api_job_delete(request, dedupe_key: str):
     key = unquote(dedupe_key).lower().strip()
     deleted, _ = _jobs_qs(owner).filter(dedupe_key=key).delete()
     if not deleted and key != dedupe_key.lower().strip():
-        deleted, _ = _jobs_qs(owner).filter(dedupe_key=dedupe_key.lower().strip()).delete()
+        key = dedupe_key.lower().strip()
+        deleted, _ = _jobs_qs(owner).filter(dedupe_key=key).delete()
     if not deleted:
         return JsonResponse({'ok': False, 'error': 'Job not found.'}, status=404)
+    if is_n8n_configured():
+        try:
+            n8n_delete_job(key)
+        except Exception:
+            pass
     return JsonResponse({'ok': True, 'deleted': key})
 
 
@@ -686,6 +891,13 @@ def api_apply_email(request):
     if not to or not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', to) or not subject or not body:
         return JsonResponse({'ok': False, 'error': 'Valid recipient email, subject, and body are required.'}, status=400)
 
+    own_emails = _own_emails_set(_get_profile(owner).to_dict(), owner=owner)
+    if to.strip().lower() in own_emails:
+        return JsonResponse({
+            'ok': False,
+            'error': 'Aap apni hi email par application nahi bhej sakte — recruiter/HR ki email daalo.',
+        }, status=400)
+
     scam_flags = detect_scam_flags(f'{job_meta.get("title", "")} {job_meta.get("description", "")} {job_meta.get("reason", "")}')
     if scam_flags:
         return JsonResponse({
@@ -783,10 +995,95 @@ def api_apply_email(request):
     })
 
 
-def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict], owner=None) -> tuple[str, list[dict]]:
+def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict], owner=None, session_id: str = 'default') -> tuple[str, list[dict], dict | None]:
     """Smart local AI assistant fallback that works seamlessly without API keys."""
-    lower = message.lower()
+    lower = message.lower().strip()
     cards: list[dict] = []
+    client_action: dict | None = None
+
+    # 0A. Live Gmail Inbox & n8n Sync
+    if re.search(r'\b(sync gmail|gmail sync|refresh gmail|gmail se.*(?:nikal\w*|fetch|laao|lao|sync|check)|email se jobs nikal\w*)\b', lower):
+        synced, err = _sync_jobs_from_n8n(owner, fetch_gmail=True)
+        gmail_jobs = _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner, gmail_only=True)
+        gmail_jobs.sort(key=lambda j: (int(j.get('score') or 0), _parse_posted_ts(j.get('posted_at'))), reverse=True)
+        if gmail_jobs:
+            cards.append({'type': 'job_picks', 'jobs': gmail_jobs[:5]})
+        client_action = {'type': 'sync_gmail', 'preferLocal': True}
+        if synced:
+            reply = (
+                f"Gmail Alerts & n8n sync complete! Ab total **{len(gmail_jobs)} Gmail-fetched job(s)** ready hain "
+                f"(LinkedIn / Indeed / Glassdoor / Naukri main tag + `From Gmail` badge ke saath)."
+                + (f"\n⚠️ Note: {err}" if err else '')
+            )
+        else:
+            reply = (
+                f"Abhi local DB mein **{len(gmail_jobs)} Gmail alert job(s)** loaded hain."
+                + (f" (n8n live sync abhi offline: {err})" if err else ' (Live n8n Gmail pull ke liye `.env` mein `N8N_JOB_DHUNDO_API_KEY` set karke server restart karo.)')
+            )
+        return reply, cards, client_action
+
+    # 0B. Filter / show "From Gmail" jobs
+    if (
+        re.search(r'\b(from gmail|gmail jobs|gmail wale|gmail wali|gmail alerts?|sirf gmail|only gmail)\b|\bgmail\s+se\b.*\b(aayi|aye|fetch|jobs?)\b', lower)
+        and re.search(r'\b(dikhao|dikha|show|filter|karo|krdo|kardo|open|batao|list|whi|wohi|wo|sirf|only)\b', lower)
+    ):
+        gmail_jobs = _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner, gmail_only=True)
+        gmail_jobs.sort(key=lambda j: (int(j.get('score') or 0), _parse_posted_ts(j.get('posted_at'))), reverse=True)
+        if gmail_jobs:
+            cards.append({'type': 'job_picks', 'jobs': gmail_jobs[:5]})
+        client_action = {'type': 'filter_gmail', 'preferLocal': True}
+        reply = (
+            f"Yeh rahi **Gmail se fetched {len(gmail_jobs)} job(s)** (har ek par uska portal tag jaise LinkedIn/Indeed/Glassdoor aur alag `From Gmail` tag laga hai):"
+            if gmail_jobs
+            else "Abhi koi Gmail-fetched job database mein nahi dikh rahi. Live Gmail alerts ke liye `.env` mein `N8N_JOB_DHUNDO_API_KEY` active karke **\"Gmail se nayi jobs nikalo\"** bolo!"
+        )
+        return reply, cards, client_action
+
+    # 0C. Filter by contact (Email / Phone / Any) — e.g. "sirf whi dikhao jisme mail ho", "mails kinme hai isme se"
+    want_page_switch = bool(re.search(r'\b(page|tab|section|kholo|jao|jaa|chalo)\b', lower))
+    if (
+        re.search(r'\b(e?-?mails?|mail\s*ids?|gmail\s*ids?|hr\s*e?-?mails?)\b', lower)
+        and re.search(r'\b(sirf|only|jisme|jinme|kisme|kinme|kis\s*me|kin\s*me|isme\s*se|inme\s*se|kaunsi|kaunse|kon\s*si|kon\s*se|konsi|konse|dikhao|dikhana|dikha|show|filter|karo|krdo|kardo|whi|wohi|wo|wale|wali|batao|bata|list|check|hai|h)\b', lower)
+        and not re.search(r'\b(bhejo|send|draft|likho|paste|update|add|daalo|set|gmail\s+se|from\s+gmail)\b', lower)
+    ):
+        own_emails = _own_emails_set(profile, owner=owner)
+        email_jobs = [j for j in (context_jobs or []) if sanitize_apply_email(j.get('apply_email'), exclude_emails=own_emails)]
+        if not email_jobs:
+            all_saved = _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner, gmail_only=False)
+            email_jobs = [j for j in all_saved if sanitize_apply_email(j.get('apply_email'), exclude_emails=own_emails)]
+        if email_jobs:
+            cards.append({'type': 'job_picks', 'jobs': email_jobs[:6]})
+        client_action = {'type': 'filter_contact', 'value': 'email', 'preferLocal': True, 'switchTab': want_page_switch}
+        if email_jobs:
+            lines = [f"Sirf recruiter email wali **{len(email_jobs)} job(s)** hain (direct **Mail** button ready hai):"]
+            for idx, j in enumerate(email_jobs[:6], 1):
+                lines.append(f"{idx}. **{j.get('title')}** @ {j.get('company')} — ✉️ `{j.get('apply_email')}` ({j.get('source')})")
+            reply = '\n'.join(lines)
+        else:
+            reply = "Abhi current list mein direct email wali jobs nahi mili (saare platforms / Gmail sync check karo ya **Paste JD** se add karo)."
+        return reply, cards, client_action
+
+    if (
+        re.search(r'\b(phones?|numbers?|mobiles?|wa\b|whatsapp)\b', lower)
+        and re.search(r'\b(sirf|only|jisme|jinme|kisme|kinme|kis\s*me|kin\s*me|isme\s*se|inme\s*se|kaunsi|kaunse|kon\s*si|kon\s*se|konsi|konse|dikhao|dikhana|dikha|show|filter|karo|krdo|kardo|whi|wohi|wo|wale|wali|batao|bata|list|check|hai|h)\b', lower)
+        and not re.search(r'\b(bhejo|send|msg|message|call|update|add|daalo|set|queue|tab|page)\b', lower)
+    ):
+        phone_jobs = [j for j in (context_jobs or []) if clean_whatsapp_digits(j.get('apply_phone') or j.get('hr_phone'))]
+        if not phone_jobs:
+            all_saved = _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner, gmail_only=False)
+            phone_jobs = [j for j in all_saved if clean_whatsapp_digits(j.get('apply_phone') or j.get('hr_phone'))]
+        if phone_jobs:
+            cards.append({'type': 'job_picks', 'jobs': phone_jobs[:6]})
+        client_action = {'type': 'filter_contact', 'value': 'phone', 'preferLocal': True, 'switchTab': want_page_switch}
+        if phone_jobs:
+            lines = [f"Sirf phone/WhatsApp number wali **{len(phone_jobs)} job(s)** hain:"]
+            for idx, j in enumerate(phone_jobs[:6], 1):
+                ph = j.get('apply_phone') or j.get('hr_phone')
+                lines.append(f"{idx}. **{j.get('title')}** @ {j.get('company')} — 📱 `{ph}` ({j.get('source')})")
+            reply = '\n'.join(lines)
+        else:
+            reply = "Abhi current list mein phone number wali koi job nahi hai."
+        return reply, cards, client_action
 
     # 1. Batch WhatsApp scan ("job list me jiska number ho usko whatsapp msg bhejo")
     if re.search(r'(whatsapp|number|wa\.me|msg\s*bhejo|message\s*karo|saare\s*number)', lower):
@@ -805,7 +1102,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
                 "Jaise hi tum **Add / Paste JD** button se phone number wala job post paste karoge (ya Tracker mein number edit karoge), "
                 "yahan sabke liye instant **1-click WhatsApp links** ban jayenge!"
             )
-        return reply, cards
+        return reply, cards, None
 
     # 2. Best job apply / apply on my behalf ("best job apply karo", "mere behalf pe apply")
     if re.search(r'(best\s*job|top\s*job|apply\s*kar|mere\s*behalf|behave|auto\s*apply)', lower):
@@ -816,7 +1113,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
         # Pick highest-scoring non-scam job, preferring ones with email/phone or apply URL
         safe_jobs = [j for j in pool if not j.get('scamFlags')]
         if not safe_jobs:
-            return 'Abhi koi safe matching job pool mein nahi mili. Pehle Discover tab mein live search chalao!', []
+            return 'Abhi koi safe matching job pool mein nahi mili. Pehle Discover tab mein live search chalao!', [], None
         safe_jobs.sort(
             key=lambda j: (
                 int(j.get('score') or 0)
@@ -853,7 +1150,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
             + (f"\n- ⚠️ Warning: Is job par pehle se status `{existing.status}` logged hai!" if existing else '')
             + extra
         )
-        return reply, cards
+        return reply, cards, None
 
     # 3. Tracker / follow-up status ("saved jobs", "follow up", "kitne apply")
     if re.search(r'(saved|tracker|applied|follow[\s-]?up|status|list\s*dikhao)', lower):
@@ -864,33 +1161,70 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
         for j in jobs[:8]:
             phone_tag = f' · 📱 {j.apply_phone}' if j.apply_phone else ''
             due_tag = f' · Follow-up: {j.followup_due}' if j.followup_due else ''
-            lines.append(f"- **{j.title}** @ {j.company} — `{j.status}`{phone_tag}{due_tag}")
-        return '\n'.join(lines), cards
+            gmail_tag = ' [From Gmail]' if _is_from_gmail_job(j.source, j.reason) else ''
+            lines.append(f"- **{j.title}** @ {j.company} ({j.source}{gmail_tag}) — `{j.status}`{phone_tag}{due_tag}")
+        return '\n'.join(lines), cards, None
 
     # 4. Job search on user's behalf
     if re.search(r'(search|dhund|find|job|opening|hiring|remote|fresher|intern|python|ml|data|react|django)', lower):
         cleaned_q = re.sub(r'\b(search|find|dhundo|dhund|jobs?|openings?|ke liye|mere|liye|karo|dikhao|please|pls|batao)\b', ' ', lower)
         cleaned_q = re.sub(r'\s+', ' ', cleaned_q).strip() or (profile.get('targetRole') or 'data science python')
         res = search_all_platforms(cleaned_q, profile.get('location') or 'India', 'fresher' in lower or 'intern' in lower, profile)
-        top = res['jobs'][:5]
-        cards.append({'type': 'job_picks', 'jobs': top})
+        gmail_matches = _build_gmail_discovered_jobs(cleaned_q, profile.get('location') or 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner)
+        merged = {j['dedupe_key']: j for j in res['jobs']}
+        for gj in gmail_matches:
+            merged.setdefault(gj['dedupe_key'], gj)
+        merged_list = sorted(merged.values(), key=lambda x: (int(x.get('score') or 0), _parse_posted_ts(x.get('posted_at'))), reverse=True)
+        cards.append({'type': 'job_picks', 'jobs': merged_list[:5]})
         return (
-            f"**{len(res['jobs'])} live jobs** fetch hui multiple platforms se for *\"{cleaned_q}\"*!\n"
+            f"**{len(merged_list)} jobs** mili multiple platforms + Gmail Alerts se for *\"{cleaned_q}\"*!\n"
             "Neeche top matching picks hain — har card se **1-click Apply, Direct Mail, WhatsApp, ya Save** kar sakte ho. "
             "Agar kisi best job par draft banana ho to bas bolo: *\"best job apply karo\"*.",
             cards,
+            None,
         )
 
-    # 5. Default helpful Hinglish response
-    return (
-        "Main tumhara **Job Dhundo AI Career Assistant** hoon! Ready hoon madad karne ke liye.\n\n"
-        "Yeh try karo:\n"
-        "- *\"Remote Python Data Science fresher jobs dhundo\"*\n"
-        "- *\"Best job apply karo\"*\n"
-        "- *\"Job list me jiska number ho usko WhatsApp msg bhejo\"*\n"
-        "- *\"Mere saved jobs aur follow-ups dikhao\"*",
-        cards,
-    )
+    # 4B. Conversational follow-up ("dikhana", "show", "batao") using session history
+    if re.match(r'^(?:dikhana|dikha\s*do|dikhao|dikha|show(?:\s+me|\s+them|\s+all)?|batao|bata|kaun\s*si(?:\s*hai)?|list|dikhaona)[!?.]*$', lower):
+        prev_msgs = list(_chats_qs(owner).filter(session_id=session_id).order_by('-id')[:4])
+        prev_blob = ' '.join((m.content or '').lower() for m in prev_msgs)
+        gmail_jobs = _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner, gmail_only=True)
+        pool = gmail_jobs if 'gmail' in prev_blob and gmail_jobs else (list(context_jobs or []) or _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner))
+        if not pool:
+            res = search_all_platforms(profile.get('targetRole') or 'python data science', profile.get('location') or 'India', True, profile)
+            pool = res['jobs']
+        pool.sort(key=lambda j: (int(j.get('score') or 0), _parse_posted_ts(j.get('posted_at'))), reverse=True)
+        if pool:
+            cards.append({'type': 'job_picks', 'jobs': pool[:5]})
+            lines = [f"Yeh rahi top **{len(pool)} matching job(s)** (neeche cards par Apply / Mail / Save kar sakte ho):"]
+            for idx, j in enumerate(pool[:5], 1):
+                g = ' · `From Gmail`' if j.get('fromGmail') else ''
+                lines.append(f"{idx}. **{j.get('title')}** @ {j.get('company')} ({j.get('source')}{g}) — {j.get('score', 0)}/10")
+            return '\n'.join(lines), cards, {'type': 'filter_gmail' if ('gmail' in prev_blob and gmail_jobs) else 'show_discover', 'preferLocal': True}
+        return 'Abhi database aur live feed mein koi matching job nahi mili — Search query ya Gmail sync try karo!', [], None
+
+    # 5. Explicit help request ONLY — otherwise run smart pool/keyword search!
+    if re.search(r'\b(help|madad|commands?|kya\s+kar\s+sakte)\b', lower):
+        return (
+            "Main tumhara **Job Dhundo AI Career Assistant** hoon! Ready hoon poori site control karne aur madad karne ke liye.\n\n"
+            "Yeh try karo:\n"
+            "- *\"Gmail se nayi jobs nikalo\"* / *\"From Gmail jobs dikhao\"*\n"
+            "- *\"Sirf whi dikhao jisme mail ho\"* / *\"Jisme number ho wo dikhao\"*\n"
+            "- *\"Big 4 dikhao\"* / *\"Startups dikhao\"* / *\"Sirf LinkedIn dikhao\"*\n"
+            "- *\"Remote Python Data Science fresher jobs dhundo\"*\n"
+            "- *\"Best job apply karo\"* / *\"WhatsApp msg bhejo\"*",
+            cards,
+            None,
+        )
+
+    tokens = [t for t in re.split(r'[^a-z0-9]+', lower) if len(t) >= 2 and t not in {'hai', 'karo', 'kardo', 'krdo', 'sirf', 'dikhao', 'dikhana', 'wohi', 'whi', 'jisme', 'mujhe', 'abhi'}]
+    pool = list(context_jobs or []) or _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner)
+    hits = [j for j in pool if tokens and any(tok in f"{j.get('title','')} {j.get('company','')} {j.get('source','')} {j.get('reason','')}".lower() for tok in tokens)]
+    chosen = hits or pool
+    if chosen:
+        cards.append({'type': 'job_picks', 'jobs': chosen[:5]})
+        return f"**{len(chosen)} matching job(s)** dikha raha hoon (neeche Apply / Mail / Save kar sakte ho):", cards, {'type': 'show_discover', 'preferLocal': True}
+    return "Abhi koi matching job nahi mili — `.env` mein `N8N_JOB_DHUNDO_API_KEY` set karke Sync Gmail karo ya koi skill (jaise Python / Frontend) likho!", cards, None
 
 
 @require_http_methods(['GET', 'POST', 'DELETE'])
@@ -915,21 +1249,31 @@ def api_assistant_chat(request):
     profile = _get_profile(owner).to_dict()
     user_msg = ChatMessage.objects.create(owner=owner, session_id=session_id, role='user', content=message, source='user')
 
+    merged_ctx_map: dict[str, dict] = {}
+    for idx_cj, cj in enumerate(context_jobs):
+        if isinstance(cj, dict):
+            dk = str(cj.get('dedupe_key') or cj.get('id') or f"{cj.get('title','')}-{cj.get('company','')}-{idx_cj}").strip().lower()
+            if dk:
+                merged_ctx_map[dk] = cj
+    for gj in _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner)[:25]:
+        merged_ctx_map.setdefault(str(gj['dedupe_key']).lower(), gj)
+    enriched_context = sorted(merged_ctx_map.values(), key=lambda x: int(x.get('score') or 0), reverse=True)[:20]
+
     cards: list[dict] = []
     source = 'local'
     reply_text = ''
     n8n_error = None
 
-    local_reply, local_cards = _local_assistant_reply(message, profile, context_jobs, owner)
+    local_reply, local_cards, client_action = _local_assistant_reply(message, profile, enriched_context, owner, session_id=session_id)
     cards = local_cards
 
-    if is_n8n_configured():
+    if is_n8n_configured() and not (client_action and client_action.get('preferLocal')):
         try:
             remote = n8n_chat(
                 message=message,
                 session_id=session_id,
                 profile=profile,
-                context_jobs=context_jobs,
+                context_jobs=enriched_context,
             )
             reply_text = str(remote.get('reply') or '').strip() or local_reply
             source = 'n8n'
@@ -965,6 +1309,7 @@ def api_assistant_chat(request):
         'assistantMessage': assistant_msg.to_dict(),
         'source': source,
         'n8nError': n8n_error,
+        'clientAction': client_action,
     })
 
 

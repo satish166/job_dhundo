@@ -59,6 +59,8 @@ class TrackedJob(models.Model):
         return f'{self.company} — {self.title} ({self.status})'
 
     def to_dict(self) -> dict:
+        hay = f'{self.source or ""} {self.reason or ""}'.lower()
+        from_gmail = bool('gmail' in hay or 'auto-imported' in hay or 'from:' in (self.reason or '').lower())
         return {
             'id': self.id,
             'n8n_row_id': self.n8n_row_id,
@@ -70,6 +72,7 @@ class TrackedJob(models.Model):
             'apply_email': self.apply_email,
             'apply_phone': self.apply_phone,
             'source': self.source,
+            'fromGmail': from_gmail,
             'score': self.score,
             'status': self.status,
             'reason': self.reason,
@@ -77,6 +80,8 @@ class TrackedJob(models.Model):
             'followup_due': self.followup_due,
             'whatsapp_sent': self.whatsapp_sent,
             'whatsapp_sent_at': self.whatsapp_sent_at,
+            'created_at': self.created_at.isoformat() if self.created_at else '',
+            'updated_at': self.updated_at.isoformat() if self.updated_at else '',
         }
 
 

@@ -56,9 +56,18 @@ def n8n_list_jobs() -> list[dict]:
     return list(data.get('jobs') or [])
 
 
+def n8n_sync_gmail() -> list[dict]:
+    data = _call_n8n({'action': 'sync_gmail'}, timeout=65)
+    return list(data.get('jobs') or [])
+
+
 def n8n_upsert_job(job_dict: dict) -> dict:
     data = _call_n8n({'action': 'upsert_job', 'job': job_dict}, timeout=15)
     return dict(data.get('job') or {})
+
+
+def n8n_delete_job(dedupe_key: str) -> dict:
+    return _call_n8n({'action': 'delete_job', 'dedupe_key': dedupe_key}, timeout=15)
 
 
 def n8n_send_email(*, to: str, subject: str, body: str, confirmed: bool, profile: dict | None = None) -> dict:

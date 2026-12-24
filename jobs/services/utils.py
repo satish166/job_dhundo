@@ -110,10 +110,29 @@ def detect_scam_flags(text: str | None) -> list[str]:
     return list(dict.fromkeys(flags))
 
 
-def extract_emails(text: str) -> list[str]:
-    found = re.findall(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', text or '')
-    skip = re.compile(r'(example\.com|sentry\.io|wixpress|schema\.org|noreply|no-reply)', re.I)
-    return list(dict.fromkeys(e for e in found if not skip.search(e)))
+def sanitize_apply_email(raw_email: str | None, exclude_emails: set[str] | None = None) -> str:
+    e = str(raw_email or '').strip()
+    e = re.sub(r'(?:website|apply|email|phone)+$', '', e, flags=re.I).lower()
+    if not e or not re.match(r'^[^\s@]+@[^\s@]+\.[a-z]{2,12}$', e):
+        return ''
+    blocked = {x.strip().lower() for x in (exclude_emails or set()) if str(x or '').strip()}
+    if e in blocked:
+        return ''
+    if re.search(
+        r'^(no-?reply|donotreply|do-not-reply|mailer-daemon|postmaster|bounce|notifications?|jobalerts?|alerts?|newsletters?|unsubscribe|support|privacy|abuse)@'
+        r'|@(?:em\.|m\.|mail\.)?(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|monsterindia|jooble)\.'
+        r'|(example\.com|sentry\.io|wixpress|schema\.org)',
+        e,
+        re.I,
+    ):
+        return ''
+    return e
+
+
+def extract_emails(text: str, exclude_emails: set[str] | None = None) -> list[str]:
+    found = re.findall(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12}', text or '')
+    cleaned = [sanitize_apply_email(e, exclude_emails=exclude_emails) for e in found]
+    return list(dict.fromkeys(e for e in cleaned if e))
 
 
 def extract_phones(text: str) -> list[str]:

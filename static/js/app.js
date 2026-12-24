@@ -394,17 +394,26 @@
     return 'gmail';
   }
 
+  function isFromGmailJob(job) {
+    if (!job) return false;
+    if (job.fromGmail || job.syncedFromGmail) return true;
+    const hay = `${job.source || ''} ${job.reason || ''} ${job.description || ''} ${job.posted_label || ''}`.toLowerCase();
+    return hay.includes('gmail') || hay.includes('auto-imported') || /(?:^|\s)from:\s*[^\s@]+@/.test(hay);
+  }
+
   function normalizeTrackedAsJob(t) {
+    const fromGmail = isFromGmailJob(t);
     return {
       ...t,
       job_location: t.job_location || 'India',
-      posted_at: t.posted_at || t.updated_at || t.created_at || '',
-      posted_label: t.posted_at ? (t.posted_label || 'Posted') : 'Saved',
+      posted_at: t.posted_at || t.updated_at || t.created_at || (t.run_date ? `${t.run_date}T09:00:00+05:30` : ''),
+      posted_label: t.posted_label || (fromGmail ? 'Gmail Alert' : 'Saved'),
       score: Number(t.score || 0),
       description: t.description || t.reason || 'Saved in your Job Dhundo tracker.',
       tags: Array.isArray(t.tags) ? t.tags : [],
       matchedSkills: Array.isArray(t.matchedSkills) ? t.matchedSkills : [],
       scamFlags: Array.isArray(t.scamFlags) ? t.scamFlags : [],
+      fromGmail,
       _fromTracker: true,
     };
   }
@@ -462,15 +471,22 @@
     saveSelectedPlatforms(list);
     renderLaunchers();
     renderDiscovered();
-    if (opts.scroll) {
+    if (opts.scroll && state.activeTab === 'discover') {
       const anchor = document.getElementById('platform-filter-banner') || document.getElementById('discover-grid');
       anchor?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }
 
-  function renderLaunchers() {
-    const container = document.getElementById('platform-launchers');
-    if (!container) return;
+  const STARTUP_PLATFORMS = ['internshala', 'wellfound', 'cutshort', 'instahyre', 'gmail'];
+  const REMOTE_ATS_PLATFORMS = ['remotive', 'remoteok', 'jobicy', 'arbeitnow', 'himalayas', 'greenhouse', 'lever', 'ashby'];
+
+  function samePlatformSet(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    const setB = new Set(b);
+    return a.every((k) => setB.has(k));
+  }
+
+  function getLauncherItems() {
     const fallbackLaunchers = [
       { key: 'linkedin', name: 'LinkedIn', color: '#0A66C2' },
       { key: 'indeed', name: 'Indeed', color: '#2164F3' },
@@ -491,50 +507,123 @@
       { key: 'lever', name: 'Lever', color: '#0F766E' },
       { key: 'ashby', name: 'Ashby', color: '#4338CA' },
     ];
-    const items = CORE_PLATFORMS.map((k) => {
+    return CORE_PLATFORMS.map((k) => {
       const match = state.launchers.find((l) => (l.key || platformKeyFromName(l.name)) === k);
       const fb = fallbackLaunchers.find((f) => f.key === k);
       return match ? { ...match, key: k } : fb;
     });
-    const externalItems = state.launchers.filter((l) => !l.key && !platformKeyFromName(l.name));
+  }
 
-    const cardsHtml = items.map((l) => {
+  function renderQuickChips(items) {
+    const strip = document.getElementById('platform-quick-strip');
+    if (!strip) return;
+    const itemMap = new Map(items.map((l) => [l.key, l]));
+    strip.innerHTML = TOP4_PLATFORMS.map((k) => {
+      const l = itemMap.get(k);
+      if (!l) return '';
       const isSelected = state.selectedPlatforms.includes(l.key);
       const cnt = getPlatformCount(l.key);
       return `
-        <button type="button" data-platform-key="${esc(l.key)}" aria-pressed="${isSelected ? 'true' : 'false'}"
-          class="jd-card text-left p-2.5 flex flex-col justify-between gap-1.5 transition ${isSelected ? 'ring-2 ring-indigo-500 border-indigo-500 bg-indigo-50/75 dark:bg-indigo-950/45' : 'opacity-60 hover:opacity-100 hover:border-indigo-400'}">
-          <div class="flex items-center justify-between gap-1 w-full">
-            <span class="inline-flex items-center gap-1.5">
-              <span class="w-3.5 h-3.5 rounded border flex items-center justify-center text-[9px] font-bold ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600 text-transparent'}">✓</span>
-              <span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
-            </span>
-            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${cnt > 0 ? 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300' : 'jd-surface-2 jd-muted'}">${cnt}</span>
-          </div>
-          <div class="font-bold text-xs leading-tight truncate">${esc(l.name)}</div>
+        <button type="button" data-quick-platform="${esc(l.key)}" aria-pressed="${isSelected ? 'true' : 'false'}"
+          class="jd-chip-btn ${isSelected ? 'active' : ''}">
+          <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
+          <span>${esc(l.name)}</span>
+          <span class="jd-chip-count ${cnt > 0 ? 'has-hits' : ''}">${cnt}</span>
         </button>
       `;
     }).join('');
-
-    const extHtml = externalItems.map((l) => `
-      <a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer" class="jd-card text-left p-2.5 flex flex-col justify-between gap-1.5 border-emerald-500/40 hover:border-emerald-500 transition">
-        <div class="flex items-center justify-between gap-1 w-full">
-          <span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
-          <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"></i>
-        </div>
-        <div class="font-bold text-xs leading-tight truncate text-emerald-700 dark:text-emerald-300">${esc(l.name)}</div>
-      </a>
-    `).join('');
-
-    container.innerHTML = cardsHtml + extHtml;
-    container.querySelectorAll('[data-platform-key]').forEach((btn) => {
-      btn.addEventListener('click', () => togglePlatformSelection(btn.dataset.platformKey));
+    strip.querySelectorAll('[data-quick-platform]').forEach((btn) => {
+      btn.addEventListener('click', () => togglePlatformSelection(btn.dataset.quickPlatform));
     });
+  }
 
-    const allBtn = document.getElementById('btn-select-all-platforms');
-    if (allBtn) {
-      allBtn.textContent = state.selectedPlatforms.length === CORE_PLATFORMS.length ? 'All Selected ✓' : 'Select All';
+  function updatePopoverButtons(items) {
+    const labelEl = document.getElementById('platforms-btn-label');
+    if (labelEl) {
+      const count = state.selectedPlatforms.length;
+      if (count === CORE_PLATFORMS.length) {
+        labelEl.textContent = `All Platforms (${CORE_PLATFORMS.length})`;
+      } else if (count === 0) {
+        labelEl.textContent = '0 Platforms';
+      } else if (count <= 2) {
+        const names = items.filter((l) => state.selectedPlatforms.includes(l.key)).map((l) => l.name);
+        labelEl.textContent = names.join(', ') || `${count} Selected`;
+      } else {
+        labelEl.textContent = `${count} Selected`;
+      }
     }
+
+    const toggleActive = (id, active) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.toggle('active', Boolean(active));
+      el.setAttribute('aria-pressed', active ? 'true' : 'false');
+    };
+    toggleActive('btn-select-all-platforms', state.selectedPlatforms.length === CORE_PLATFORMS.length);
+    toggleActive('btn-select-top4-platforms', samePlatformSet(state.selectedPlatforms, TOP4_PLATFORMS));
+    toggleActive('btn-select-startups-platforms', samePlatformSet(state.selectedPlatforms, STARTUP_PLATFORMS));
+    toggleActive('btn-select-remote-platforms', samePlatformSet(state.selectedPlatforms, REMOTE_ATS_PLATFORMS));
+    toggleActive('btn-clear-all-platforms', state.selectedPlatforms.length === 0);
+  }
+
+  function renderLaunchers() {
+    const items = getLauncherItems();
+    const itemMap = new Map(items.map((l) => [l.key, l]));
+    renderQuickChips(items);
+    updatePopoverButtons(items);
+
+    const container = document.getElementById('platform-launchers');
+    if (container) {
+      const groups = [
+        { title: 'Job Portals', keys: ['linkedin', 'indeed', 'naukri', 'glassdoor', 'foundit'] },
+        { title: 'Startups & Mail', keys: STARTUP_PLATFORMS },
+        { title: 'Live Remote & ATS', keys: REMOTE_ATS_PLATFORMS },
+      ];
+      container.innerHTML = groups.map((grp) => {
+        const rowsHtml = grp.keys.map((k) => {
+          const l = itemMap.get(k);
+          if (!l) return '';
+          const isSelected = state.selectedPlatforms.includes(l.key);
+          const cnt = getPlatformCount(l.key);
+          return `
+            <button type="button" data-platform-key="${esc(l.key)}" aria-pressed="${isSelected ? 'true' : 'false'}"
+              class="jd-pop-row ${isSelected ? 'active' : ''}">
+              <span class="flex items-center gap-2 min-w-0">
+                <span class="w-4 h-4 rounded border flex items-center justify-center text-[10px] font-bold shrink-0 transition ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600 text-transparent'}">✓</span>
+                <span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(l.color)}"></span>
+                <span class="truncate font-semibold">${esc(l.name)}</span>
+              </span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${cnt > 0 ? 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300' : 'jd-surface-2 jd-muted'}">${cnt}</span>
+            </button>
+          `;
+        }).join('');
+        return `
+          <div class="space-y-1">
+            <div class="text-[10px] font-bold uppercase tracking-wider jd-muted px-1 pb-1">${esc(grp.title)}</div>
+            <div class="space-y-1">${rowsHtml}</div>
+          </div>
+        `;
+      }).join('');
+
+      container.querySelectorAll('[data-platform-key]').forEach((btn) => {
+        btn.addEventListener('click', () => togglePlatformSelection(btn.dataset.platformKey));
+      });
+    }
+
+    const externalItems = state.launchers.filter((l) => !l.key && !platformKeyFromName(l.name));
+    const phoneLinksEl = document.getElementById('platform-phone-links');
+    if (phoneLinksEl) {
+      phoneLinksEl.innerHTML = externalItems.map((l) => `
+        <a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer"
+          class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500 transition">
+          <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${esc(l.color || '#10B981')}"></span>
+          <span>${esc(l.name)}</span>
+          <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+        </a>
+      `).join('');
+      phoneLinksEl.classList.toggle('hidden', externalItems.length === 0);
+    }
+
     const noticeEl = document.getElementById('live-key-notice');
     if (noticeEl) {
       noticeEl.className = 'hidden';
@@ -544,6 +633,13 @@
   }
 
   function renderSourceFilters() {
+    const okSources = state.sources.filter((s) => s.status === 'ok');
+    const totalJobsFromFeeds = okSources.reduce((sum, s) => sum + (Number(s.count) || 0), 0);
+    const feedSummaryEl = document.getElementById('feed-summary-text');
+    if (feedSummaryEl) {
+      feedSummaryEl.textContent = `${okSources.length} Live Feeds · ${totalJobsFromFeeds}`;
+    }
+
     const badges = document.getElementById('source-badges');
     if (badges) {
       badges.innerHTML = state.sources.map((s) => {
@@ -559,9 +655,11 @@
     const sel = document.getElementById('filter-source');
     if (sel) {
       const prev = sel.value;
-      const unique = Array.from(new Set(getCombinedJobPool().map((j) => j.source).filter(Boolean))).sort();
-      sel.innerHTML = '<option value="all">All Sources</option>' + unique.map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('');
-      if (unique.includes(prev)) sel.value = prev;
+      const pool = getCombinedJobPool();
+      const gmailCount = pool.filter((j) => isFromGmailJob(j)).length;
+      const unique = Array.from(new Set(pool.map((j) => j.source).filter(Boolean))).sort();
+      sel.innerHTML = `<option value="all">Exact Source: All</option><option value="from_gmail">From Gmail (${gmailCount})</option>` + unique.map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('');
+      if (prev === 'from_gmail' || unique.includes(prev)) sel.value = prev;
     }
   }
 
@@ -631,10 +729,11 @@
     let list = selected.length
       ? getCombinedJobPool().filter((j) => selected.includes(jobPlatformKey(j)))
       : [];
-    if (srcFilter !== 'all') list = list.filter((j) => j.source === srcFilter);
+    if (srcFilter === 'from_gmail') list = list.filter((j) => isFromGmailJob(j));
+    else if (srcFilter !== 'all') list = list.filter((j) => j.source === srcFilter);
     if (contactFilter === 'phone') list = list.filter((j) => Boolean(j.apply_phone));
-    else if (contactFilter === 'email') list = list.filter((j) => Boolean(j.apply_email));
-    else if (contactFilter === 'any') list = list.filter((j) => Boolean(j.apply_email || j.apply_phone));
+    else if (contactFilter === 'email') list = list.filter((j) => Boolean(safeApplyEmail(j.apply_email)));
+    else if (contactFilter === 'any') list = list.filter((j) => Boolean(safeApplyEmail(j.apply_email) || j.apply_phone));
     if (sortBy === 'newest') {
       list.sort((a, b) => parsePostedMs(b.posted_at) - parsePostedMs(a.posted_at));
     } else {
@@ -642,36 +741,153 @@
     }
     state.lastRenderedJobs = list;
 
+    const countEl = document.getElementById('discover-count-pill');
+    if (countEl) {
+      countEl.textContent = `${list.length} ${list.length === 1 ? 'job' : 'jobs'}`;
+      countEl.title = state.liveKeysConfigured
+        ? (state.cached ? `Cached ${state.cachedAgeMinutes}m ago · Quota Saved` : 'Live Fetch')
+        : 'Matching current filters';
+    }
+    const refreshTopBtn = document.getElementById('btn-refresh-live-top');
+    if (refreshTopBtn) {
+      refreshTopBtn.classList.toggle('hidden', !state.liveKeysConfigured);
+      refreshTopBtn.title = state.cached
+        ? `Cached ${state.cachedAgeMinutes}m ago · Refresh live jobs`
+        : 'Fetch fresh live jobs (bypass 6h cache)';
+    }
+
     const banner = document.getElementById('platform-filter-banner');
     if (banner) {
-      const selLabels = selected.length === CORE_PLATFORMS.length
-        ? 'All Platforms + Gmail Alerts'
-        : selected.map((k) => niceName[k] || k).join(', ');
-      const cacheBadge = state.liveKeysConfigured
-        ? (state.cached
-          ? `<span class="ml-2 jd-pill bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">Cached ${state.cachedAgeMinutes}m ago · Quota Saved</span>`
-          : `<span class="ml-2 jd-pill bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300">Live Fetch</span>`)
-        : '';
-      banner.className = 'jd-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-indigo-400/50 bg-indigo-50/60 dark:bg-indigo-950/35';
-      banner.innerHTML = `
-        <div class="text-xs font-semibold min-w-0 flex flex-wrap items-center gap-1">
-          ${selected.length
-            ? `<span>Showing <strong>${list.length}</strong> job(s) from <strong>${esc(selLabels)}</strong>${state.lastQuery ? ` for “${esc(state.lastQuery)}”` : ''}</span>${cacheBadge}`
-            : 'Koi platform selected nahi hai — upar se LinkedIn, Indeed, Naukri ya Glassdoor select karo.'}
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          ${state.liveKeysConfigured ? `<button type="button" id="btn-refresh-live-cache" title="Bypass 6h cache and fetch fresh" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border jd-surface hover:border-emerald-500 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)"><i data-lucide="refresh-cw" class="w-3 h-3"></i>Refresh Live</button>` : ''}
-          ${state.lastQuery ? `<button type="button" id="btn-clear-search-q" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border jd-surface hover:border-indigo-400 transition" style="border-color: var(--jd-border)">Clear search</button>` : ''}
-          ${selected.length < CORE_PLATFORMS.length ? `<button type="button" id="btn-banner-all4" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition">Show All</button>` : ''}
-        </div>
-      `;
-      document.getElementById('btn-refresh-live-cache')?.addEventListener('click', () => searchJobs(null, true));
-      document.getElementById('btn-banner-all4')?.addEventListener('click', () => setSelectedPlatforms([...CORE_PLATFORMS]));
-      document.getElementById('btn-clear-search-q')?.addEventListener('click', () => {
-        const inp = document.getElementById('search-query');
-        if (inp) inp.value = '';
-        searchJobs();
-      });
+      const hasCustomPlatforms = selected.length < CORE_PLATFORMS.length;
+      const hasActiveFilters = hasCustomPlatforms || Boolean(state.lastQuery) || contactFilter !== 'all' || srcFilter !== 'all';
+
+      if (!hasActiveFilters) {
+        banner.className = 'hidden';
+        banner.innerHTML = '';
+      } else {
+        const chips = [];
+        if (state.lastQuery) {
+          chips.push(`
+            <button type="button" data-clear-filter="query"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 hover:border-indigo-400 transition">
+              <span>Search: “${esc(state.lastQuery)}”</span>
+              <span aria-hidden="true" class="opacity-70 hover:opacity-100">×</span>
+            </button>
+          `);
+        }
+        if (selected.length === 0) {
+          chips.push(`
+            <button type="button" data-clear-filter="platforms"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 transition">
+              <span>No platforms selected</span>
+              <span aria-hidden="true" class="opacity-80">Reset</span>
+            </button>
+          `);
+        } else if (hasCustomPlatforms) {
+          if (selected.length <= 5) {
+            selected.forEach((k) => {
+              chips.push(`
+                <button type="button" data-remove-platform="${esc(k)}"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 hover:border-indigo-400 transition">
+                  <span>${esc(niceName[k] || k)}</span>
+                  <span aria-hidden="true" class="opacity-70 hover:opacity-100">×</span>
+                </button>
+              `);
+            });
+          } else {
+            chips.push(`
+              <button type="button" data-clear-filter="platforms"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 hover:border-indigo-400 transition">
+                <span>Platforms: ${selected.length}/${CORE_PLATFORMS.length}</span>
+                <span aria-hidden="true" class="opacity-70 hover:opacity-100">×</span>
+              </button>
+            `);
+          }
+        }
+        if (contactFilter !== 'all') {
+          const cLabel = contactFilter === 'phone' ? 'WhatsApp / Phone' : (contactFilter === 'email' ? 'Direct Email' : 'Any Contact');
+          chips.push(`
+            <button type="button" data-clear-filter="contact"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 hover:border-emerald-400 transition">
+              <span>${esc(cLabel)}</span>
+              <span aria-hidden="true" class="opacity-70 hover:opacity-100">×</span>
+            </button>
+          `);
+        }
+        if (srcFilter !== 'all') {
+          const sLabel = srcFilter === 'from_gmail' ? 'From Gmail' : `Source: ${srcFilter}`;
+          chips.push(`
+            <button type="button" data-clear-filter="source"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${srcFilter === 'from_gmail' ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700' : 'jd-surface border'} hover:border-indigo-400 transition" style="${srcFilter === 'from_gmail' ? '' : 'border-color: var(--jd-border)'}">
+              <span>${esc(sLabel)}</span>
+              <span aria-hidden="true" class="opacity-70 hover:opacity-100">×</span>
+            </button>
+          `);
+        }
+
+        const cachePill = state.liveKeysConfigured
+          ? (state.cached
+            ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">Cached ${state.cachedAgeMinutes}m</span>`
+            : `<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300">Live</span>`)
+          : '';
+
+        banner.className = 'flex flex-wrap items-center justify-between gap-2 px-1 pt-0.5';
+        banner.innerHTML = `
+          <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span class="text-[11px] font-semibold jd-muted mr-0.5">Active:</span>
+            ${chips.join('')}
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            ${cachePill}
+            <button type="button" id="btn-reset-all-filters"
+              class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline px-1.5 py-0.5">
+              Reset all
+            </button>
+          </div>
+        `;
+
+        banner.querySelectorAll('[data-remove-platform]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const next = state.selectedPlatforms.filter((k) => k !== btn.dataset.removePlatform);
+            setSelectedPlatforms(next);
+          });
+        });
+        banner.querySelector('[data-clear-filter="query"]')?.addEventListener('click', () => {
+          const inp = document.getElementById('search-query');
+          if (inp) inp.value = '';
+          searchJobs();
+        });
+        banner.querySelector('[data-clear-filter="platforms"]')?.addEventListener('click', () => {
+          setSelectedPlatforms([...CORE_PLATFORMS]);
+        });
+        banner.querySelector('[data-clear-filter="contact"]')?.addEventListener('click', () => {
+          const sel = document.getElementById('filter-contact');
+          if (sel) sel.value = 'all';
+          renderDiscovered();
+        });
+        banner.querySelector('[data-clear-filter="source"]')?.addEventListener('click', () => {
+          const sel = document.getElementById('filter-source');
+          if (sel) sel.value = 'all';
+          renderDiscovered();
+        });
+        document.getElementById('btn-reset-all-filters')?.addEventListener('click', () => {
+          const contactEl = document.getElementById('filter-contact');
+          const sourceEl = document.getElementById('filter-source');
+          if (contactEl) contactEl.value = 'all';
+          if (sourceEl) sourceEl.value = 'all';
+          const hadQuery = Boolean(state.lastQuery);
+          const inp = document.getElementById('search-query');
+          if (inp) inp.value = '';
+          state.selectedPlatforms = [...CORE_PLATFORMS];
+          saveSelectedPlatforms();
+          renderLaunchers();
+          if (hadQuery) {
+            searchJobs();
+          } else {
+            renderDiscovered();
+          }
+        });
+      }
     }
 
     const grid = document.getElementById('discover-grid');
@@ -718,6 +934,7 @@
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
                   <span class="jd-pill bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300">${esc(j.source)}</span>
+                  ${isFromGmailJob(j) ? `<span class="jd-pill bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300/60 dark:border-amber-700/60">From Gmail</span>` : ''}
                   <span class="jd-pill ${scoreClass(j.score)}">${j.score}/10 Match</span>
                   ${saved ? `<span class="jd-pill ${statusClass(saved.status)}">${esc(saved.status)}</span>` : ''}
                 </div>
@@ -754,12 +971,15 @@
               </div>
             ` : ''}
 
-            ${j.apply_email || j.apply_phone ? `
+            ${(() => {
+              const em = safeApplyEmail(j.apply_email);
+              return em || j.apply_phone ? `
               <div class="flex flex-wrap gap-2 pt-1 text-[11px]">
-                ${j.apply_email ? `<span class="text-indigo-600 dark:text-indigo-400 font-medium truncate">✉️ ${esc(j.apply_email)}</span>` : ''}
+                ${em ? `<span class="text-indigo-600 dark:text-indigo-400 font-medium truncate">✉️ ${esc(em)}</span>` : ''}
                 ${j.apply_phone ? `<span class="text-emerald-600 dark:text-emerald-400 font-medium">📱 ${esc(j.apply_phone)}</span>` : ''}
               </div>
-            ` : ''}
+            ` : '';
+            })()}
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5 pt-3 border-t" style="border-color: var(--jd-border)">
@@ -824,9 +1044,10 @@
   }
 
   // --- Tracker ---
-  async function loadTracker(syncRemote = false) {
+  async function loadTracker(syncRemote = false, fetchGmail = false) {
     try {
-      const data = await api(`/api/jobs/log/${syncRemote ? '?sync=1' : ''}`);
+      const qs = syncRemote ? `?sync=1${fetchGmail ? '&fetch_gmail=1' : ''}` : '';
+      const data = await api(`/api/jobs/log/${qs}`);
       state.tracked = data.jobs || [];
       state.counts = data.counts || {};
       state.today = data.today || '';
@@ -838,12 +1059,22 @@
       renderSourceFilters();
       renderDiscovered();
       if (syncRemote) {
-        if (data.synced) toast('Synced live with n8n job_hunt_log!', 'success');
-        else if (data.syncError) toast(`n8n sync error: ${data.syncError}`, 'warn');
-        else toast('Loaded saved jobs from database.', 'info');
+        if (data.synced) {
+          toast(
+            fetchGmail ? 'Gmail Alerts + n8n job_hunt_log synced!' : 'Synced live with n8n job_hunt_log!',
+            'success',
+          );
+          if (data.syncError) toast(data.syncError, 'warn');
+        } else if (data.syncError) {
+          toast(`n8n sync error: ${data.syncError}`, 'warn');
+        } else {
+          toast('Loaded saved jobs from database.', 'info');
+        }
       }
+      return { synced: Boolean(data.synced), syncError: data.syncError || '' };
     } catch (err) {
       toast(err.message, 'error');
+      return { synced: false, syncError: err.message || 'Failed to sync' };
     }
   }
 
@@ -898,6 +1129,8 @@
       );
     }
     if (filt === 'with_phone') rows = rows.filter((j) => cleanWaDigits(j.apply_phone));
+    else if (filt === 'with_email') rows = rows.filter((j) => Boolean(safeApplyEmail(j.apply_email)));
+    else if (filt === 'from_gmail') rows = rows.filter((j) => isFromGmailJob(j));
     else if (filt === 'followup_due') rows = rows.filter((j) => j.followup_due && j.followup_due <= state.today && !['rejected', 'offer'].includes(j.status));
     else if (filt !== 'all') rows = rows.filter((j) => j.status === filt);
 
@@ -934,12 +1167,13 @@
               <span class="jd-pill ${statusClass(j.status)}">${esc(j.status)}</span>
               <span class="jd-pill ${scoreClass(j.score)}">${j.score}/10</span>
               <span class="jd-pill jd-surface-2 border jd-muted" style="border-color: var(--jd-border)">${esc(j.source)}</span>
+              ${isFromGmailJob(j) ? `<span class="jd-pill bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300/60 dark:border-amber-700/60">From Gmail</span>` : ''}
               ${overdue ? `<span class="jd-pill bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">Follow-up due: ${esc(j.followup_due)}</span>` : ''}
             </div>
             <div class="text-xs jd-muted flex flex-wrap items-center gap-x-3 gap-y-1">
               <span class="font-semibold text-slate-700 dark:text-slate-200">${esc(j.company)}</span>
               <span>${esc(j.job_location || '—')}</span>
-              ${j.apply_email ? `<span class="text-indigo-600 dark:text-indigo-400">✉️ ${esc(j.apply_email)}</span>` : ''}
+              ${safeApplyEmail(j.apply_email) ? `<span class="text-indigo-600 dark:text-indigo-400">✉️ ${esc(safeApplyEmail(j.apply_email))}</span>` : ''}
               ${j.apply_phone ? `<span class="text-emerald-600 dark:text-emerald-400 font-semibold">📱 ${esc(j.apply_phone)}</span>` : '<span class="text-amber-600 dark:text-amber-400">No phone yet</span>'}
               ${j.followup_due ? `<span>Follow-up: ${esc(j.followup_due)}</span>` : ''}
             </div>
@@ -1175,18 +1409,30 @@
         const key = `${prefix}-${cIdx}`;
         return `
           <div class="mt-2.5 space-y-2">
-            ${card.jobs.slice(0, 4).map((j, jIdx) => `
-              <div class="p-3 rounded-xl jd-surface border flex items-center justify-between gap-2 text-xs" style="border-color: var(--jd-border)">
-                <div class="min-w-0">
-                  <div class="font-bold truncate">${esc(j.title)}</div>
-                  <div class="jd-muted truncate">${esc(j.company)} · ${esc(j.source)} · <b>${j.score}/10</b></div>
+            ${card.jobs.slice(0, 6).map((j, jIdx) => {
+              const mailTo = safeApplyEmail(j.apply_email) || '';
+              const waPhone = j.apply_phone || j.hr_phone || '';
+              const waHref = waPhone ? buildWaUrl(waPhone, buildDraft(j).waBody) : '';
+              const url = safeUrl(j.apply_url);
+              const fromGm = isFromGmailJob(j);
+              return `
+              <div class="p-2.5 rounded-xl jd-surface border flex flex-wrap items-center justify-between gap-2 text-xs" style="border-color: var(--jd-border)">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="font-bold truncate">${esc(j.title)}</span>
+                    ${fromGm ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 font-semibold text-[10px]">From Gmail</span>' : ''}
+                  </div>
+                  <div class="jd-muted truncate mt-0.5">${esc(j.company)} · ${esc(j.source)}${j.score ? ` · <b>${j.score}/10</b>` : ''}</div>
+                  ${mailTo || waPhone ? `<div class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 truncate mt-0.5">${mailTo ? `✉️ ${esc(mailTo)}` : ''}${mailTo && waPhone ? ' · ' : ''}${waPhone ? `📱 ${esc(waPhone)}` : ''}</div>` : ''}
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
-                  ${safeUrl(j.apply_url) ? `<a href="${esc(safeUrl(j.apply_url))}" target="_blank" rel="noopener noreferrer" class="jd-btn-primary px-2.5 py-1 rounded-lg text-[11px]">Apply</a>` : ''}
+                  ${mailTo ? `<button data-card-mail="${key}-${jIdx}" class="px-2 py-1 rounded-lg border text-[11px] font-semibold" style="border-color: var(--jd-border)">Mail</button>` : ''}
+                  ${waHref ? `<a href="${esc(waHref)}" target="_blank" rel="noopener noreferrer" class="jd-btn-wa px-2 py-1 rounded-lg text-[11px]">WA</a>` : ''}
+                  ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="jd-btn-primary px-2.5 py-1 rounded-lg text-[11px]">Apply</a>` : ''}
                   <button data-card-save="${key}-${jIdx}" class="px-2 py-1 rounded-lg border text-[11px] font-semibold" style="border-color: var(--jd-border)">Save</button>
                 </div>
-              </div>
-            `).join('')}
+              </div>`;
+            }).join('')}
           </div>
         `;
       }
@@ -1220,20 +1466,31 @@
         }" style="${m.role === 'user' ? '' : 'border-color: var(--jd-border)'}">
           <div class="jd-chat-md leading-relaxed">${m.role === 'user' ? esc(m.content) : renderSimpleMd(m.content)}</div>
           ${m.role === 'assistant' ? renderCardsHtml(m.cards, `${prefix}-${idx}`) : ''}
-          ${m.role === 'assistant' ? `<div class="text-[10px] jd-muted mt-1.5 font-medium">${m.source === 'n8n' ? '⚡ n8n AI Career Assistant' : '✨ Smart Local Assistant'}</div>` : ''}
+          ${m.role === 'assistant' ? `<div class="text-[10px] jd-muted mt-1.5 font-medium">${m.source === 'n8n' ? '⚡ n8n AI Career Assistant' : m.source === 'site_action' ? '⚡ Live Site Control' : '✨ Smart Local Assistant'}</div>` : ''}
         </div>
       </div>
     `).join('');
     el.scrollTop = el.scrollHeight;
 
+    const pickCardJob = (attrVal) => {
+      const parts = String(attrVal || '').split('-');
+      const mIdx = Number(parts[1]);
+      const cIdx = Number(parts[2]);
+      const jIdx = Number(parts[3]);
+      return state.messages[mIdx]?.cards?.[cIdx]?.jobs?.[jIdx];
+    };
+
     el.querySelectorAll('[data-card-save]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const parts = btn.dataset.cardSave.split('-');
-        const mIdx = Number(parts[1]);
-        const cIdx = Number(parts[2]);
-        const jIdx = Number(parts[3]);
-        const j = state.messages[mIdx]?.cards?.[cIdx]?.jobs?.[jIdx];
+        const j = pickCardJob(btn.dataset.cardSave);
         if (j) await saveJob(j, 'saved');
+      });
+    });
+
+    el.querySelectorAll('[data-card-mail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const j = pickCardJob(btn.dataset.cardMail);
+        if (j) openApplyModal(j);
       });
     });
     el.querySelectorAll('[data-card-apply]').forEach((btn) => {
@@ -1287,7 +1544,13 @@
       if (cmdRes && cmdRes.handled) {
         if (!cmdRes.skipLog) {
           state.messages.push({ id: 'u-' + Date.now(), role: 'user', content: message });
-          state.messages.push({ id: 'a-' + (Date.now() + 1), role: 'assistant', content: cmdRes.reply, source: 'site_action' });
+          state.messages.push({
+            id: 'a-' + (Date.now() + 1),
+            role: 'assistant',
+            content: cmdRes.reply,
+            cards: Array.isArray(cmdRes.cards) ? cmdRes.cards : [],
+            source: 'site_action',
+          });
           renderMessages();
         }
         if (!opts.skipTts && (state.ttsEnabled || voice.active) && cmdRes.reply) {
@@ -1302,17 +1565,49 @@
     renderMessages();
 
     try {
+      const ctxPool = state.lastRenderedJobs.length ? state.lastRenderedJobs : getCombinedJobPool();
       const data = await api('/api/assistant/chat/', {
         method: 'POST',
         body: JSON.stringify({
           message,
           sessionId: state.sessionId,
-          contextJobs: state.discovered.slice(0, 12),
+          contextJobs: ctxPool.slice(0, 15),
         }),
       });
       state.messages = state.messages.filter((m) => m.id !== 'tmp-a');
       state.messages.push(data.assistantMessage);
       renderMessages();
+      const shouldSwitchToDiscover = Boolean(data.clientAction?.switchTab);
+      if (data.clientAction?.type === 'sync_gmail') {
+        await loadTracker(false);
+        await searchJobs();
+      } else if (data.clientAction?.type === 'filter_gmail') {
+        if (shouldSwitchToDiscover) switchTab('discover');
+        const srcEl = document.getElementById('filter-source');
+        if (srcEl) {
+          srcEl.value = 'from_gmail';
+          renderDiscovered();
+        }
+        if (state.activeTab === 'discover') {
+          document.getElementById('discover-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      } else if (data.clientAction?.type === 'filter_contact' && data.clientAction?.value) {
+        if (shouldSwitchToDiscover) switchTab('discover');
+        const cEl = document.getElementById('filter-contact');
+        if (cEl) {
+          cEl.value = data.clientAction.value;
+          renderDiscovered();
+        }
+        if (state.activeTab === 'discover') {
+          document.getElementById('discover-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      } else if (data.clientAction?.type === 'show_discover') {
+        if (shouldSwitchToDiscover) switchTab('discover');
+        renderDiscovered();
+        if (state.activeTab === 'discover') {
+          document.getElementById('discover-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
       const replyText = data.assistantMessage?.content || '';
       if (!opts.skipTts && (state.ttsEnabled || voice.active) && 'speechSynthesis' in window) {
         speakText(replyText);
@@ -1859,6 +2154,26 @@
     if (!text) return { handled: false };
     const lower = text.toLowerCase();
     const ok = (reply, extra = {}) => ({ handled: true, reply, ...extra });
+    const wantsPageOpen = /\b(page|tab|section|screen|kholo|khol|jao|jaa|jaye|jaaye|chalo|le\s*chalo)\b/.test(lower)
+      || (/\bopen\b/.test(lower) && !/\b(mail|email|whatsapp|job)\b/.test(lower));
+    const maybeSwitchTab = (tab) => {
+      if (wantsPageOpen) switchTab(tab);
+    };
+    const jobCards = (list) => (Array.isArray(list) && list.length ? [{ type: 'job_picks', jobs: list.slice(0, 6) }] : []);
+    const formatJobsBrief = (list, limit = 5) =>
+      list.slice(0, limit).map((j, i) => {
+        const em = safeApplyEmail(j.apply_email) || '';
+        const ph = j.apply_phone || j.hr_phone || '';
+        const contact = [em ? `✉️ ${em}` : '', ph ? `📱 ${ph}` : ''].filter(Boolean).join(' · ');
+        return `${i + 1}. ${j.title} @ ${j.company} (${j.source})${contact ? ` — ${contact}` : ''}`;
+      }).join('\n');
+    const focusDiscoverGrid = () => {
+      if (state.activeTab === 'discover') {
+        setTimeout(() => {
+          document.getElementById('discover-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      }
+    };
 
     // 0. Pending destructive confirmation (delete / clear chat)
     if (voice.pendingAction) {
@@ -1931,10 +2246,10 @@
       }
     }
 
-    // 3. Compound Profile updates (switches to Profile tab + fills ALL mentioned fields + saves DB!)
+    // 3. Compound Profile updates (only switches to Profile tab if user asked to open a page/section!)
     const profUpdates = extractMultiProfileUpdates(text);
     if (profUpdates.length > 0) {
-      switchTab('profile');
+      maybeSwitchTab('profile');
       for (const u of profUpdates) {
         const el = document.getElementById(u.id);
         if (el) {
@@ -1944,21 +2259,21 @@
       }
       await saveProfile();
       const summary = profUpdates.map((u) => `${u.label}: "${u.value}"`).join(', ');
-      return ok(`Profile section khol diya hai aur save kar diya — ${summary}.`);
+      return ok(`Profile update karke save kar diya — ${summary}.`);
     }
 
     // 4. Pro Feature Shortcuts (Kanban / List / Mock Interview / Match JD)
     if (/\b(kanban|board view|kanban board)\b/.test(lower)) {
-      switchTab('tracker');
+      maybeSwitchTab('tracker');
       state.trackerView = 'kanban';
       renderTracker();
-      return ok('Kanban board khol diya hai. Cards ko drag karke status badal sakte ho.');
+      return ok('Kanban board view set kar diya hai.');
     }
     if (/\b(list view|table view)\b/.test(lower)) {
-      switchTab('tracker');
+      maybeSwitchTab('tracker');
       state.trackerView = 'list';
       renderTracker();
-      return ok('Tracker list view khol diya hai.');
+      return ok('Tracker list view set kar diya hai.');
     }
     if (/\b(mock interview|practice interview|interview start|interview lo)\b/.test(lower)) {
       const pool = state.activeTab === 'tracker' ? state.tracked : [...state.lastRenderedJobs, ...state.tracked];
@@ -2114,101 +2429,307 @@
       }
     }
 
-    // 10. Sync / Export / Add Modal
+    // 10. Sync / Export / Add Modal / Live Gmail Sync
     if (/\b(export csv|download csv|csv download)\b/.test(lower)) {
       window.location.href = '/api/jobs/export/';
       return ok('Job tracker ki CSV file download ho rahi hai.');
     }
+    const wantsShowExistingGmail = /\b(from gmail|gmail jobs|gmail wale|gmail wali|gmail alerts?|sirf gmail|only gmail)\b/.test(lower)
+      || (/\bgmail\s+se\b/.test(lower) && /\b(dikhao|dikhana|dikha|show|filter|whi|wohi|aayi|aye)\b/.test(lower) && !/\b(nayi|new|taaza|fresh|sync|pull)\b/.test(lower));
+    if (!wantsShowExistingGmail && (/\b(sync gmail|gmail sync|refresh gmail|check gmail|nayi mail)\b/.test(lower) || (/\b(gmail|mail|email)\b/.test(lower) && /\b(nikal\w*|fetch|sync|laao|lao|check|refresh|pull)\b/.test(lower) && !/\b(draft|send|bhejo|filter|dikhao|dikhana|dikha|sirf|only email|jisme|jinme|kisme|kinme)\b/.test(lower)))) {
+      const spokenPlatforms = Array.from(new Set(lower.replace(/\blinkdin\b/g, 'linkedin').replace(/\bnoukri\b/g, 'naukri').replace(/\bindeen\b/g, 'indeed').replace(/\bglassdo+r\b/g, 'glassdoor').match(/\b(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|remotive|remoteok|jobicy|arbeitnow|himalayas|greenhouse|lever|ashby)\b/g) || []));
+      maybeSwitchTab('discover');
+      const syncRes = await loadTracker(true, true);
+      if (spokenPlatforms.length) setSelectedPlatforms(spokenPlatforms);
+      const srcEl = document.getElementById('filter-source');
+      if (srcEl) srcEl.value = 'from_gmail';
+      await searchJobs();
+      const gmailList = state.lastRenderedJobs.length ? state.lastRenderedJobs : getCombinedJobPool().filter((j) => isFromGmailJob(j));
+      const gmailCnt = getCombinedJobPool().filter((j) => isFromGmailJob(j)).length;
+      state.lastIntent = 'from_gmail';
+      focusDiscoverGrid();
+      if (!syncRes.synced && syncRes.syncError) {
+        return ok(
+          `⚠️ Live Gmail sync abhi offline hai (${syncRes.syncError}). Local DB me ${gmailCnt} From Gmail job(s) hain. Live Gmail alerts ke liye .env me N8N_JOB_DHUNDO_API_KEY save karke server restart karo.`,
+          { cards: jobCards(gmailList) },
+        );
+      }
+      if (!state.status?.n8nConfigured && !syncRes.synced) {
+        return ok(
+          `⚠️ Local server me N8N_JOB_DHUNDO_API_KEY active nahi hai, isliye live n8n Gmail alerts fetch nahi hui. Abhi DB me ${gmailCnt} From Gmail job(s) hain.`,
+          { cards: jobCards(gmailList) },
+        );
+      }
+      return ok(
+        `Gmail Alerts sync complete! ${gmailCnt} From Gmail job(s) ready hain${state.lastRenderedJobs.length ? `:\n${formatJobsBrief(state.lastRenderedJobs)}` : '.'}`,
+        { cards: jobCards(gmailList) },
+      );
+    }
     if (/\b(sync n8n|sync karo|n8n sync|tracker sync)\b/.test(lower)) {
-      await loadTracker(true);
-      return ok(`Tracker sync ho gaya! Total ${state.counts.total || 0} jobs hain.`);
+      const syncRes = await loadTracker(true, false);
+      await searchJobs();
+      if (!syncRes.synced && (!state.status?.n8nConfigured || syncRes.syncError)) {
+        return ok(`⚠️ n8n live sync abhi connected nahi hai${syncRes.syncError ? ` (${syncRes.syncError})` : ''}. Local DB me ${state.counts.total || 0} jobs hain.`);
+      }
+      return ok(`n8n job_hunt_log sync ho gaya! Total ${state.counts.total || 0} jobs hain.`, { cards: jobCards(state.lastRenderedJobs) });
+    }
+    if (/\b(refresh live|live refresh|fresh jobs|cache clear|bypass cache)\b/.test(lower)) {
+      maybeSwitchTab('discover');
+      await searchJobs(null, true);
+      focusDiscoverGrid();
+      return ok(`Live APIs fresh refresh kar di hain! ${state.lastRenderedJobs.length} jobs mili:\n${formatJobsBrief(state.lastRenderedJobs)}`, { cards: jobCards(state.lastRenderedJobs) });
     }
     if (/\b(paste jd|add job|naya job|job add)\b/.test(lower)) {
       openAddModal();
       return ok('Add Job window khol di hai. Post paste kar do!');
     }
 
-    // 11. Tracker status filter
+    // 11. Tracker status filter & "From Gmail" filter
+    if (wantsShowExistingGmail && /\b(dikhao|dikhana|dikha|show|filter|karo|krdo|kardo|open|batao|list|whi|wohi|sirf|only|jo)\b/.test(lower)) {
+      if (/\btracker\b/.test(lower) || (!wantsPageOpen && state.activeTab === 'tracker')) {
+        maybeSwitchTab('tracker');
+        const sel = document.getElementById('tracker-status-filter');
+        if (sel) sel.value = 'from_gmail';
+        renderTracker();
+        state.lastIntent = 'tracker';
+        const gmTracked = state.tracked.filter((t) => isFromGmailJob(t));
+        return ok(
+          gmTracked.length
+            ? `Tracker mein "From Gmail" wali ${gmTracked.length} jobs:\n${formatJobsBrief(gmTracked)}`
+            : 'Tracker mein abhi From Gmail alerts 0 hain.',
+          { cards: jobCards(gmTracked) },
+        );
+      }
+      maybeSwitchTab('discover');
+      if (!state.selectedPlatforms.length) setSelectedPlatforms([...CORE_PLATFORMS]);
+      renderSourceFilters();
+      const srcEl = document.getElementById('filter-source');
+      if (srcEl) srcEl.value = 'from_gmail';
+      renderDiscovered();
+      state.lastIntent = 'from_gmail';
+      focusDiscoverGrid();
+      const cnt = state.lastRenderedJobs.length;
+      return ok(
+        cnt
+          ? `"From Gmail" tag wali ${cnt} jobs mili (main portal tags ke saath):\n${formatJobsBrief(state.lastRenderedJobs)}`
+          : (state.status?.n8nConfigured
+            ? 'Abhi screen par From Gmail jobs 0 hain. "Gmail se nayi jobs nikalo" try karo.'
+            : 'Abhi local DB mein 0 From Gmail jobs hain kyunki .env mein N8N_JOB_DHUNDO_API_KEY active nahi hai.'),
+        { cards: jobCards(state.lastRenderedJobs) },
+      );
+    }
     const trackerFiltMatch = lower.match(/\b(applied|interview|offer|rejected|followup|follow-up|with phone)\b/);
-    if (trackerFiltMatch && /\b(dikhao|filter|list|tracker)\b/.test(lower) && !/\b(status|mark|delete)\b/.test(lower)) {
+    if (trackerFiltMatch && /\b(dikhao|dikhana|dikha|show|filter|list|tracker|sirf|only|whi|wohi)\b/.test(lower) && !/\b(status|mark|delete)\b/.test(lower)) {
       const key = trackerFiltMatch[1].replace('-', '_');
       const map = { applied: 'applied', interview: 'interview', offer: 'offer', rejected: 'rejected', followup: 'followup_due', follow_up: 'followup_due', 'with phone': 'with_phone' };
-      switchTab('tracker');
+      maybeSwitchTab('tracker');
+      const mapped = map[key] || 'all';
       const sel = document.getElementById('tracker-status-filter');
-      if (sel) sel.value = map[key] || 'all';
+      if (sel) sel.value = mapped;
       renderTracker();
-      return ok(`Tracker mein "${key}" jobs filter kar di hain.`);
+      const matchedRows = state.tracked.filter((j) => (mapped === 'with_phone' ? Boolean(cleanWaDigits(j.apply_phone)) : mapped === 'followup_due' ? Boolean(j.followup_due && j.followup_due <= state.today) : j.status === mapped));
+      return ok(
+        matchedRows.length
+          ? `Tracker "${key}" (${matchedRows.length} jobs):\n${formatJobsBrief(matchedRows)}`
+          : `Tracker mein "${key}" status wali 0 jobs hain.`,
+        { cards: jobCards(matchedRows) },
+      );
     }
 
-    // 12. Discover filters & multi-platform control
-    if (/\b(only phone|phone wale|whatsapp wale|number wale jobs)\b/.test(lower)) {
-      switchTab('discover');
+    // 12. Discover filters, 3-col presets, popover toggle & multi-platform control
+    if (/\b(platform|filter)\b/.test(lower) && /\b(popup|menu|popover|list)\b/.test(lower)) {
+      const pop = document.getElementById('platforms-popover');
+      const btn = document.getElementById('btn-platforms-popover');
+      const wantClose = /\b(band|close|hide|chhupao)\b/.test(lower);
+      if (pop && btn) {
+        if (!wantClose) switchTab('discover');
+        pop.classList.toggle('hidden', wantClose);
+        btn.setAttribute('aria-expanded', wantClose ? 'false' : 'true');
+        return ok(wantClose ? 'Platforms filter popover band kar diya hai.' : 'Saare 18 platforms ka categorized filter khol diya hai.');
+      }
+    }
+    const wantsAnyContact = /\b(any contact|has contact|contact ho|mail ya number|email ya phone|phone ya email)\b/.test(lower)
+      && /\b(sirf|only|jisme|jinme|kisme|kinme|isme\s*se|inme\s*se|dikhao|dikhana|dikha|show|filter|karo|krdo|kardo|whi|wohi|wo|hai|batao)\b/.test(lower);
+    if (wantsAnyContact) {
+      maybeSwitchTab('discover');
+      if (!state.selectedPlatforms.length) setSelectedPlatforms([...CORE_PLATFORMS]);
+      const sel = document.getElementById('filter-contact');
+      if (sel) sel.value = 'any';
+      renderDiscovered();
+      if (!state.lastRenderedJobs.length && state.selectedPlatforms.length < CORE_PLATFORMS.length) {
+        setSelectedPlatforms([...CORE_PLATFORMS]);
+        renderDiscovered();
+      }
+      state.lastIntent = 'any_contact';
+      focusDiscoverGrid();
+      return ok(
+        `Contact (Email ya Phone) wali ${state.lastRenderedJobs.length} jobs mili:\n${formatJobsBrief(state.lastRenderedJobs)}`,
+        { cards: jobCards(state.lastRenderedJobs) },
+      );
+    }
+    const wantsPhoneFilter = /\b(phones?|numbers?|mobiles?|whatsapp|wa)\b/.test(lower)
+      && /\b(sirf|only|jisme|jinme|kisme|kinme|kis\s*me|kin\s*me|isme\s*se|inme\s*se|kaunsi|kaunse|kon\s*si|kon\s*se|konsi|konse|dikhao|dikhana|dikha|show|filter|karo|krdo|kardo|whi|wohi|wo|wale|wali|batao|bata|list|check|hai|h)\b/.test(lower)
+      && !/\b(bhejo|send|msg|message|call|update|add|daalo|dalo|set|profile|queue|tab|page)\b/.test(lower);
+    if (wantsPhoneFilter) {
+      if (/\btracker\b/.test(lower) || (!wantsPageOpen && state.activeTab === 'tracker')) {
+        maybeSwitchTab('tracker');
+        const tSel = document.getElementById('tracker-status-filter');
+        if (tSel) tSel.value = 'with_phone';
+        renderTracker();
+        state.lastIntent = 'tracker';
+        const phoneTracked = state.tracked.filter((j) => cleanWaDigits(j.apply_phone));
+        return ok(
+          phoneTracked.length
+            ? `Tracker mein phone number wali ${phoneTracked.length} jobs:\n${formatJobsBrief(phoneTracked)}`
+            : 'Tracker mein abhi phone number wali koi job nahi hai.',
+          { cards: jobCards(phoneTracked) },
+        );
+      }
+      maybeSwitchTab('discover');
+      if (!state.selectedPlatforms.length) setSelectedPlatforms([...CORE_PLATFORMS]);
       const sel = document.getElementById('filter-contact');
       if (sel) sel.value = 'phone';
       renderDiscovered();
-      return ok(`Phone number wali ${state.lastRenderedJobs.length} jobs filter kar di hain.`);
+      if (!state.lastRenderedJobs.length && state.selectedPlatforms.length < CORE_PLATFORMS.length) {
+        setSelectedPlatforms([...CORE_PLATFORMS]);
+        renderDiscovered();
+      }
+      state.lastIntent = 'phone_only';
+      focusDiscoverGrid();
+      const cnt = state.lastRenderedJobs.length;
+      return ok(
+        cnt
+          ? `Phone/WhatsApp number wali ${cnt} jobs mili:\n${formatJobsBrief(state.lastRenderedJobs)}`
+          : 'Abhi loaded jobs mein phone number wali 0 jobs mili. Paste JD se phone number wala post add karo!',
+        { cards: jobCards(state.lastRenderedJobs) },
+      );
     }
-    if (/\b(only email|email wale|mail wale jobs)\b/.test(lower)) {
-      switchTab('discover');
+    const wantsMailFilter = /\b(e?-?mails?|mail\s*ids?|hr\s*e?-?mails?)\b/.test(lower)
+      && /\b(sirf|only|jisme|jinme|kisme|kinme|kis\s*me|kin\s*me|isme\s*se|inme\s*se|kaunsi|kaunse|kon\s*si|kon\s*se|konsi|konse|dikhao|dikhana|dikha|show|filter|karo|krdo|kardo|whi|wohi|wo|wale|wali|batao|bata|list|check|hai|h)\b/.test(lower)
+      && !/\b(bhejo|send|draft|likho|paste|update|add|daalo|dalo|set|profile|gmail\s+se|from\s+gmail)\b/.test(lower);
+    if (wantsMailFilter) {
+      if (/\btracker\b/.test(lower) || (!wantsPageOpen && state.activeTab === 'tracker')) {
+        maybeSwitchTab('tracker');
+        const tSel = document.getElementById('tracker-status-filter');
+        if (tSel) tSel.value = 'with_email';
+        renderTracker();
+        state.lastIntent = 'tracker';
+        const mailTracked = state.tracked.filter((j) => Boolean(safeApplyEmail(j.apply_email)));
+        return ok(
+          mailTracked.length
+            ? `Tracker mein email wali ${mailTracked.length} jobs:\n${formatJobsBrief(mailTracked)}`
+            : 'Tracker mein abhi direct email wali koi job nahi hai.',
+          { cards: jobCards(mailTracked) },
+        );
+      }
+      maybeSwitchTab('discover');
+      if (!state.selectedPlatforms.length) setSelectedPlatforms([...CORE_PLATFORMS]);
       const sel = document.getElementById('filter-contact');
       if (sel) sel.value = 'email';
       renderDiscovered();
-      return ok(`Email wali ${state.lastRenderedJobs.length} jobs filter kar di hain.`);
+      if (!state.lastRenderedJobs.length && state.selectedPlatforms.length < CORE_PLATFORMS.length) {
+        setSelectedPlatforms([...CORE_PLATFORMS]);
+        renderDiscovered();
+      }
+      const cnt = state.lastRenderedJobs.length;
+      state.lastIntent = 'email_only';
+      focusDiscoverGrid();
+      return ok(
+        cnt
+          ? `Direct recruiter email wali ${cnt} jobs hain (Mail button se 1-click mail bhej sakte ho):\n${formatJobsBrief(state.lastRenderedJobs)}`
+          : 'Abhi loaded jobs mein direct recruiter email wali 0 jobs dikh rahi hain (Paste JD ya Gmail Sync try karo).',
+        { cards: jobCards(state.lastRenderedJobs) },
+      );
     }
-    if (/\b(all contacts|filter hatao|saari jobs dikhao|reset filter|all 4|saare platforms|saari platforms)\b/.test(lower)) {
+    if (/\b(big 4|top 4|major portals)\b/.test(lower)) {
+      maybeSwitchTab('discover');
+      setSelectedPlatforms([...TOP4_PLATFORMS], { scroll: wantsPageOpen });
+      state.lastIntent = 'discover';
+      return ok(`Big 4 portals (LinkedIn, Indeed, Naukri, Glassdoor) — ${state.lastRenderedJobs.length} jobs:\n${formatJobsBrief(state.lastRenderedJobs)}`, { cards: jobCards(state.lastRenderedJobs) });
+    }
+    if (/\b(startups?|startup jobs|startups and intern|internshala group)\b/.test(lower) && /\b(dikhao|dikhana|select|filter|karo|show|open)\b/.test(lower)) {
+      maybeSwitchTab('discover');
+      setSelectedPlatforms([...STARTUP_PLATFORMS], { scroll: wantsPageOpen });
+      state.lastIntent = 'discover';
+      return ok(`Startups & Mail group — ${state.lastRenderedJobs.length} jobs:\n${formatJobsBrief(state.lastRenderedJobs)}`, { cards: jobCards(state.lastRenderedJobs) });
+    }
+    if (/\b(remote and ats|remote & ats|ats boards|remote platforms)\b/.test(lower)) {
+      maybeSwitchTab('discover');
+      setSelectedPlatforms([...REMOTE_ATS_PLATFORMS], { scroll: wantsPageOpen });
+      state.lastIntent = 'discover';
+      return ok(`Live Remote & ATS boards — ${state.lastRenderedJobs.length} jobs:\n${formatJobsBrief(state.lastRenderedJobs)}`, { cards: jobCards(state.lastRenderedJobs) });
+    }
+    if (/\b(all contacts|filter hatao|saari jobs dikhao|reset filter|reset all|all 18|all platforms|saare platforms|saari platforms)\b/.test(lower)) {
+      maybeSwitchTab('discover');
       const sel = document.getElementById('filter-contact');
+      const srcSel = document.getElementById('filter-source');
+      const qInp = document.getElementById('search-query');
       if (sel) sel.value = 'all';
+      if (srcSel) srcSel.value = 'all';
+      const hadQuery = Boolean(state.lastQuery);
+      if (qInp) qInp.value = '';
       setSelectedPlatforms([...CORE_PLATFORMS]);
-      return ok(`Saare platforms aur Gmail alerts select kar diye hain (${state.lastRenderedJobs.length} jobs).`);
+      if (hadQuery) await searchJobs();
+      state.lastIntent = 'discover';
+      focusDiscoverGrid();
+      return ok(`Saare filters reset aur sabhi 18 platforms select kar diye hain (${state.lastRenderedJobs.length} jobs).`, { cards: jobCards(state.lastRenderedJobs) });
     }
-    const voicePlatformMatches = lower.match(/\b(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|gmail|remotive|remoteok|jobicy|arbeitnow|himalayas|greenhouse|lever|ashby)\b/g);
+    const normalizedLowerPlatforms = lower.replace(/\blinkdin\b/g, 'linkedin').replace(/\bnoukri\b/g, 'naukri').replace(/\bindeen\b/g, 'indeed').replace(/\bglassdo+r\b/g, 'glassdoor');
+    const voicePlatformMatches = normalizedLowerPlatforms.match(/\b(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|gmail|remotive|remoteok|jobicy|arbeitnow|himalayas|greenhouse|lever|ashby)\b/g);
     if (voicePlatformMatches && !/\b(post|whatsapp|paste|dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower)) {
       const uniqueKeys = Array.from(new Set(voicePlatformMatches));
       const labels = uniqueKeys.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ');
-      switchTab('discover');
+      maybeSwitchTab('discover');
+      state.lastIntent = 'discover';
       if (/\b(hide|hatao|remove|band|off)\b/.test(lower)) {
-        setSelectedPlatforms(state.selectedPlatforms.filter((k) => !uniqueKeys.includes(k)), { scroll: true });
+        setSelectedPlatforms(state.selectedPlatforms.filter((k) => !uniqueKeys.includes(k)), { scroll: wantsPageOpen });
         return ok(`${labels} hide kar diya hai.`);
       }
       if (/\b(add|bhi|plus|jodo|on|also)\b/.test(lower)) {
-        setSelectedPlatforms(Array.from(new Set([...state.selectedPlatforms, ...uniqueKeys])), { scroll: true });
-        return ok(`${labels} bhi select kar diya hai (${state.lastRenderedJobs.length} jobs).`);
+        setSelectedPlatforms(Array.from(new Set([...state.selectedPlatforms, ...uniqueKeys])), { scroll: wantsPageOpen });
+        return ok(`${labels} bhi select kar diya hai (${state.lastRenderedJobs.length} jobs).`, { cards: jobCards(state.lastRenderedJobs) });
       }
-      setSelectedPlatforms(uniqueKeys, { scroll: true });
+      setSelectedPlatforms(uniqueKeys, { scroll: wantsPageOpen });
       const cnt = state.lastRenderedJobs.length;
-      return ok(cnt ? `Sirf ${labels} select kar diya hai. ${cnt} jobs dikh rahi hain.` : `Abhi ${labels} par koi saved ya live job nahi mili.`);
+      return ok(
+        cnt ? `${labels} ki ${cnt} jobs:\n${formatJobsBrief(state.lastRenderedJobs)}` : `Abhi ${labels} par koi saved ya live job nahi mili.`,
+        { cards: jobCards(state.lastRenderedJobs) },
+      );
     }
     if (/\b(newest|latest jobs|nayi jobs|new jobs)\b/.test(lower) && !/\b(dhundo|search|find)\b/.test(lower)) {
-      switchTab('discover');
+      maybeSwitchTab('discover');
       const s = document.getElementById('sort-jobs');
       if (s) s.value = 'newest';
       renderDiscovered();
-      return ok('Jobs ko sabse nayi date ke hisaab se sort kar diya hai.');
+      return ok(`Sabse nayi jobs:\n${formatJobsBrief(state.lastRenderedJobs)}`, { cards: jobCards(state.lastRenderedJobs) });
     }
     if (/\b(best match|sort score)\b/.test(lower)) {
-      switchTab('discover');
+      maybeSwitchTab('discover');
       const s = document.getElementById('sort-jobs');
       if (s) s.value = 'score';
       renderDiscovered();
-      return ok('Jobs ko best match ke hisaab se sort kar diya hai.');
+      return ok(`Best match jobs:\n${formatJobsBrief(state.lastRenderedJobs)}`, { cards: jobCards(state.lastRenderedJobs) });
     }
 
-    // 13. Broad natural Navigation (catches "profile section me jaa", "tracker me jao", "settings kholo", etc.)
-    if (/\b(whatsapp queue|whatsapp tab|whatsapp dikhao|whatsapp page|whatsapp kholo|whatsapp section)\b/.test(lower)) {
-      switchTab('whatsapp');
+    // 13. Explicit Navigation (only switches tab when user asks to open/go to a page/section/tab!)
+    if (/\b(whatsapp queue|whatsapp tab|whatsapp page|whatsapp kholo|whatsapp section)\b/.test(lower) || (/\bwhatsapp\b/.test(lower) && wantsPageOpen && !/\b(msg|message|bhejo)\b/.test(lower))) {
       await loadWhatsAppQueue();
-      return ok(`WhatsApp Queue khol di hai. ${state.waQueue.ready?.length || 0} ready hain.`);
+      if (wantsPageOpen) {
+        switchTab('whatsapp');
+        return ok(`WhatsApp Queue khol di hai. ${state.waQueue.ready?.length || 0} ready hain.`);
+      }
+      return ok(`WhatsApp Queue mein ${state.waQueue.ready?.length || 0} ready aur ${state.waQueue.skipped?.length || 0} skipped jobs hain.`);
     }
-    if (/\b(tracker|saved jobs|applied jobs|follow ?up|tracker kholo|list dikhao)\b/.test(lower) && !/\b(whatsapp|apply karo|email)\b/.test(lower)) {
+    if (/\b(tracker|saved jobs|applied jobs|follow ?up)\b/.test(lower) && wantsPageOpen && !/\b(whatsapp|apply karo|email)\b/.test(lower)) {
       switchTab('tracker');
       await loadTracker(false);
       return ok(`Job Tracker khol diya hai. Total ${state.counts.total || 0} jobs hain, ${state.counts.applied || 0} applied.`);
     }
-    if (/\b(profile|settings)\b/.test(lower) && /\b(kholo|jaa|jao|jaye|jaaye|open|dikhao|show|section|page|tab|me|mein|par|pe|le chalo|chalo)\b/.test(lower)) {
+    if (/\b(profile|settings)\b/.test(lower) && wantsPageOpen) {
       switchTab('profile');
       return ok('Profile section khol diya hai! Ab bolo kya update karna hai (jaise "mera naam Satish aur location Una set karo").');
     }
-    if (/\b(discover|home|jobs page|discover page|discover section)\b/.test(lower) && /\b(kholo|jaa|jao|open|dikhao|show|page|tab|section|chalo)\b/.test(lower)) {
+    if (/\b(discover|home|jobs page|discover page|discover section)\b/.test(lower) && wantsPageOpen) {
       switchTab('discover');
       return ok('Discover Jobs page khol diya hai.');
     }
@@ -2221,16 +2742,16 @@
       return ok('Assistant chat khol di hai.');
     }
 
-    // 14. Live search for ANY job role / industry + optional platform + city/remote
+    // 14. Live search for ANY job role / industry + optional any of 18 platforms + city/remote
     if (/\b(dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower)) {
-      const spokenPlatforms = Array.from(new Set(lower.match(/\b(linkedin|indeed|naukri|glassdoor)\b/g) || []));
+      const spokenPlatforms = Array.from(new Set(lower.match(/\b(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|gmail|remotive|remoteok|jobicy|arbeitnow|himalayas|greenhouse|lever|ashby)\b/g) || []));
       const locMatch = lower.match(/\b(?:in|me|mein)\s+(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una|remote|india)\b/)
         || lower.match(/\b(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una|remote)\b/);
       const q = extractVoiceSearchQuery(lower)
         .replace(/\b(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una)\b/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-      switchTab('discover');
+      maybeSwitchTab('discover');
       if (spokenPlatforms.length) setSelectedPlatforms(spokenPlatforms);
       const inp = document.getElementById('search-query');
       if (inp && q) inp.value = q;
@@ -2241,7 +2762,45 @@
       await searchJobs();
       const cnt = state.lastRenderedJobs.length;
       const top = state.lastRenderedJobs[0];
-      return ok(top ? `${q || 'jobs'} ke liye ${cnt} jobs mil gayi! Top match hai ${top.title} at ${top.company}.` : `${q || 'jobs'} ke liye abhi selected platforms par koi job nahi mili.`);
+      state.lastIntent = 'discover';
+      focusDiscoverGrid();
+      return ok(
+        top ? `${q || 'jobs'} ke liye ${cnt} jobs mil gayi! Top picks:\n${formatJobsBrief(state.lastRenderedJobs)}` : `${q || 'jobs'} ke liye abhi selected platforms par koi job nahi mili.`,
+        { cards: jobCards(state.lastRenderedJobs) },
+      );
+    }
+
+    // 15. Short conversational follow-ups ("dikhana", "dikhao", "dikha do", "show", "batao", "kaunsi hai")
+    const isShortFollowUp = /^(please\s+|ab\s+|vo\s+|wo\s+|ye\s+|inhe\s+|unko\s+|unhe\s+|mujhe\s+|zara\s+|jra\s+)?(dikhana|dikha\s*do|dikha\s*de|dikhao(\s+na)?|show(\s+(me|them|all|it))?|batao|bata\s*do|kaunsi(\s+hai|\s+hain)?|kaha(\s+hai|\s+hain)?|kidhar(\s+hai|\s+hain)?|open(\s+it)?)$/i.test(lower);
+    if (isShortFollowUp) {
+      if (state.lastIntent === 'tracker') {
+        renderTracker();
+        return ok(`Tracker ki ${state.tracked.length} jobs:\n${formatJobsBrief(state.tracked)}`, { cards: jobCards(state.tracked) });
+      }
+      if (state.lastIntent === 'from_gmail') {
+        const srcEl = document.getElementById('filter-source');
+        if (srcEl) srcEl.value = 'from_gmail';
+      } else if (state.lastIntent === 'email_only') {
+        const cEl = document.getElementById('filter-contact');
+        if (cEl) cEl.value = 'email';
+      } else if (state.lastIntent === 'phone_only') {
+        const cEl = document.getElementById('filter-contact');
+        if (cEl) cEl.value = 'phone';
+      }
+      renderDiscovered();
+      focusDiscoverGrid();
+      const jobsNow = state.lastRenderedJobs;
+      if (jobsNow.length) {
+        return ok(
+          `Yeh rahi ${jobsNow.length} jobs:\n${formatJobsBrief(jobsNow)}`,
+          { cards: jobCards(jobsNow) },
+        );
+      }
+      return ok(
+        state.status?.n8nConfigured
+          ? 'Abhi active filter par 0 jobs hain. "Saari jobs dikhao" ya "Python jobs dhundo" bolo.'
+          : 'Abhi active filter par 0 jobs hain. Local server me N8N_JOB_DHUNDO_API_KEY set nahi hai, isliye live Gmail alerts abhi nahi aayi; "Saari jobs dikhao" try karo.',
+      );
     }
 
     return { handled: false };
@@ -2373,11 +2932,21 @@
     });
   }
 
+  function safeApplyEmail(raw) {
+    const e = String(raw || '').trim().replace(/(?:website|apply|email|phone)+$/i, '');
+    if (!e || !e.includes('@')) return '';
+    const lower = e.toLowerCase();
+    const own = String(state.profile?.email || '').trim().toLowerCase();
+    if (own && lower === own) return '';
+    if (/^(no-?reply|donotreply|do-not-reply|mailer-daemon|postmaster|jobalerts?|alerts?)@/i.test(lower)) return '';
+    return e;
+  }
+
   // --- Apply Modal ---
   function openApplyModal(job, customSubject, customBody) {
     state.currentApplyJob = job;
     const draft = buildDraft(job);
-    const to = job.apply_email || '';
+    const to = safeApplyEmail(job.apply_email);
     const subject = customSubject || draft.subject;
     const body = customBody || draft.emailBody;
     document.getElementById('apply-modal-title').textContent = `${job.title} — ${job.company}`;
@@ -2532,10 +3101,62 @@
         searchJobs();
       });
     });
-    document.getElementById('btn-sync-gmail-discover')?.addEventListener('click', () => loadTracker(true));
+    document.getElementById('btn-sync-gmail-discover')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btn-sync-gmail-discover');
+      const prevHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Syncing...</span>';
+        refreshIcons();
+      }
+      try {
+        await loadTracker(true, true);
+        await searchJobs();
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = prevHtml;
+          refreshIcons();
+        }
+      }
+    });
+    document.getElementById('btn-refresh-live-top')?.addEventListener('click', () => searchJobs(null, true));
     document.getElementById('btn-select-top4-platforms')?.addEventListener('click', () => setSelectedPlatforms([...TOP4_PLATFORMS]));
+    document.getElementById('btn-select-startups-platforms')?.addEventListener('click', () => setSelectedPlatforms([...STARTUP_PLATFORMS]));
+    document.getElementById('btn-select-remote-platforms')?.addEventListener('click', () => setSelectedPlatforms([...REMOTE_ATS_PLATFORMS]));
     document.getElementById('btn-select-all-platforms')?.addEventListener('click', () => setSelectedPlatforms([...CORE_PLATFORMS]));
     document.getElementById('btn-clear-all-platforms')?.addEventListener('click', () => setSelectedPlatforms([]));
+
+    const popBtn = document.getElementById('btn-platforms-popover');
+    const popEl = document.getElementById('platforms-popover');
+    const dockEl = document.getElementById('discover-filter-dock');
+    const setPopoverOpen = (open) => {
+      if (!popEl || !popBtn) return;
+      popEl.classList.toggle('hidden', !open);
+      popBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    popBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setPopoverOpen(popEl?.classList.contains('hidden'));
+    });
+    document.getElementById('btn-close-platforms-popover')?.addEventListener('click', () => setPopoverOpen(false));
+    document.addEventListener('click', (e) => {
+      if (!popEl || popEl.classList.contains('hidden')) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (dockEl && (dockEl.contains(e.target) || path.includes(dockEl))) return;
+      setPopoverOpen(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && popEl && !popEl.classList.contains('hidden')) setPopoverOpen(false);
+    });
+    document.getElementById('btn-toggle-feed-details')?.addEventListener('click', () => {
+      const badges = document.getElementById('source-badges');
+      const btn = document.getElementById('btn-toggle-feed-details');
+      if (!badges || !btn) return;
+      const nowHidden = badges.classList.toggle('hidden');
+      btn.setAttribute('aria-expanded', nowHidden ? 'false' : 'true');
+    });
+
     document.getElementById('filter-contact').addEventListener('change', renderDiscovered);
     document.getElementById('filter-source')?.addEventListener('change', renderDiscovered);
     document.getElementById('sort-jobs').addEventListener('change', renderDiscovered);
