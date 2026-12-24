@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -138,6 +139,30 @@ def _json_body(request) -> dict:
         return {}
 
 
+def _clamp_tracked_fields(fields: dict) -> dict:
+    """Clamp bounded TrackedJob string fields to DB column limits for strict Postgres safety."""
+    limits = {
+        'dedupe_key': 180,
+        'title': 200,
+        'company': 160,
+        'job_location': 180,
+        'apply_email': 200,
+        'apply_phone': 40,
+        'source': 80,
+        'status': 20,
+        'run_date': 20,
+        'followup_due': 20,
+        'whatsapp_sent_at': 40,
+    }
+    cleaned = dict(fields)
+    for key, max_len in limits.items():
+        if key in cleaned and cleaned[key] is not None:
+            cleaned[key] = str(cleaned[key]).strip()[:max_len]
+    if 'apply_url' in cleaned and cleaned['apply_url'] is not None:
+        cleaned['apply_url'] = str(cleaned['apply_url']).strip()
+    return cleaned
+
+
 def _sync_jobs_from_n8n(owner=None, fetch_gmail: bool = False) -> tuple[bool, str | None]:
     if not is_n8n_configured():
         return False, None
@@ -162,7 +187,7 @@ def _sync_jobs_from_n8n(owner=None, fetch_gmail: bool = False) -> tuple[bool, st
         for r in remote_rows:
             title = str(r.get('title') or '').strip()
             company = str(r.get('company') or '').strip()
-            dedupe_key = str(r.get('dedupe_key') or make_dedupe_key(company, title)).lower().strip()
+            dedupe_key = str(r.get('dedupe_key') or make_dedupe_key(company, title)).lower().strip()[:180]
             reason = str(r.get('reason') or '').strip()
             source = str(r.get('source') or 'n8n').strip()
             if not dedupe_key or _is_dummy_test_row(dedupe_key, source, reason):
@@ -181,39 +206,44 @@ def _sync_jobs_from_n8n(owner=None, fetch_gmail: bool = False) -> tuple[bool, st
             incoming_status = normalize_status(r.get('status'))
             existing = _jobs_qs(target_owner).filter(dedupe_key=dedupe_key).first()
             if existing:
-                existing.title = title or existing.title
-                existing.company = company or existing.company
-                existing.job_location = job_location or existing.job_location
-                existing.apply_url = str(r.get('apply_url') or existing.apply_url)
-                existing.apply_email = clean_email or sanitize_apply_email(existing.apply_email, exclude_emails=own_emails)
-                if str(r.get('apply_phone') or '').strip():
-                    existing.apply_phone = str(r.get('apply_phone')).strip()
-                existing.source = source or existing.source
+                row_fields = _clamp_tracked_fields({
+                    'title': title or existing.title,
+                    'company': company or existing.company,
+                    'job_location': job_location or existing.job_location,
+                    'apply_url': str(r.get('apply_url') or existing.apply_url),
+                    'apply_email': clean_email or sanitize_apply_email(existing.apply_email, exclude_emails=own_emails),
+                    'apply_phone': str(r.get('apply_phone') or '').strip() or existing.apply_phone,
+                    'source': source or existing.source,
+                    'status': existing.status if (incoming_status == 'saved' and existing.status in ('applied', 'interview', 'offer', 'rejected')) else incoming_status,
+                    'run_date': run_date or existing.run_date,
+                    'followup_due': str(r.get('followup_due') or existing.followup_due),
+                })
+                for k, v in row_fields.items():
+                    setattr(existing, k, v)
                 existing.score = existing.score if existing.score > parsed_score else parsed_score
-                if not (incoming_status == 'saved' and existing.status in ('applied', 'interview', 'offer', 'rejected')):
-                    existing.status = incoming_status
                 existing.reason = reason or existing.reason
-                existing.run_date = run_date or existing.run_date
-                existing.followup_due = str(r.get('followup_due') or existing.followup_due)
                 existing.n8n_row_id = r.get('id') if isinstance(r.get('id'), int) else existing.n8n_row_id
                 existing.save()
             else:
+                create_fields = _clamp_tracked_fields({
+                    'dedupe_key': dedupe_key,
+                    'title': title or 'Untitled Role',
+                    'company': company or 'Unknown Company',
+                    'job_location': job_location,
+                    'apply_url': str(r.get('apply_url') or ''),
+                    'apply_email': clean_email,
+                    'apply_phone': str(r.get('apply_phone') or ''),
+                    'source': source,
+                    'status': incoming_status,
+                    'run_date': run_date,
+                    'followup_due': str(r.get('followup_due') or ''),
+                })
                 TrackedJob.objects.create(
                     owner=target_owner,
-                    dedupe_key=dedupe_key,
-                    title=title or 'Untitled Role',
-                    company=company or 'Unknown Company',
-                    job_location=job_location,
-                    apply_url=str(r.get('apply_url') or ''),
-                    apply_email=clean_email,
-                    apply_phone=str(r.get('apply_phone') or ''),
-                    source=source,
                     score=parsed_score,
-                    status=incoming_status,
                     reason=reason,
-                    run_date=run_date,
-                    followup_due=str(r.get('followup_due') or ''),
                     n8n_row_id=r.get('id') if isinstance(r.get('id'), int) else None,
+                    **create_fields,
                 )
         return True, sync_warning
     except Exception as exc:
@@ -503,7 +533,8 @@ def api_jobs_search(request):
     refresh = request.GET.get('refresh', '0').lower() in ('1', 'true', 'yes')
     platforms_list = parse_selected_platforms(request.GET.get('platforms', '').strip() or None)
     platforms_key = ','.join(sorted(platforms_list))
-    cache_key = f'{(q or "jobs").lower()[:120]}|{location.lower()[:60]}|{int(fresher)}|{platforms_key}'
+    raw_cache_key = f'{(q or "jobs").lower()[:120]}|{location.lower()[:60]}|{int(fresher)}|{platforms_key}'
+    cache_key = raw_cache_key if len(raw_cache_key) <= 255 else f'{raw_cache_key[:230]}|{hashlib.sha256(raw_cache_key.encode()).hexdigest()[:16]}'
 
     if is_n8n_configured() and (refresh or _jobs_qs(None).count() <= 5):
         _sync_jobs_from_n8n(owner, fetch_gmail=False)
@@ -706,7 +737,7 @@ def api_jobs_log(request):
     if not title or not company:
         return JsonResponse({'ok': False, 'error': 'Title and company are required.'}, status=400)
 
-    dedupe_key = str(data.get('dedupe_key') or make_dedupe_key(company, title)).lower().strip()
+    dedupe_key = str(data.get('dedupe_key') or make_dedupe_key(company, title)).lower().strip()[:180]
     status = normalize_status(data.get('status'))
     run_date = str(data.get('run_date') or today_ist()).strip()
     followup_due = str(data.get('followup_due') or '').strip()
@@ -720,18 +751,20 @@ def api_jobs_log(request):
     own_emails = _own_emails_set(_get_profile(owner).to_dict(), owner=owner)
     existing = _jobs_qs(owner).filter(dedupe_key=dedupe_key).first()
     defaults = {
-        'title': title[:200],
-        'company': company[:160],
-        'job_location': str(data.get('job_location') or '').strip()[:180],
-        'apply_url': str(data.get('apply_url') or '').strip()[:800],
-        'apply_email': sanitize_apply_email(data.get('apply_email'), exclude_emails=own_emails)[:200],
-        'apply_phone': stored_phone[:40],
-        'source': str(data.get('source') or 'Job Dhundo Web').strip()[:80],
+        **_clamp_tracked_fields({
+            'title': title,
+            'company': company,
+            'job_location': str(data.get('job_location') or ''),
+            'apply_url': str(data.get('apply_url') or ''),
+            'apply_email': sanitize_apply_email(data.get('apply_email'), exclude_emails=own_emails),
+            'apply_phone': stored_phone,
+            'source': str(data.get('source') or 'Job Dhundo Web'),
+            'status': status,
+            'run_date': run_date,
+            'followup_due': followup_due,
+        }),
         'score': max(0, min(10, int(data.get('score') or 0))),
-        'status': status,
         'reason': str(data.get('reason') or '').strip(),
-        'run_date': run_date,
-        'followup_due': followup_due,
     }
     if existing:
         for k, v in defaults.items():
@@ -808,22 +841,22 @@ def api_whatsapp_queue(request):
 def api_apply_whatsapp_sent(request):
     owner = _owner_of(request)
     data = _json_body(request)
-    dedupe_key = str(data.get('dedupe_key') or '').lower().strip()
+    dedupe_key = str(data.get('dedupe_key') or '').lower().strip()[:180]
     job = _jobs_qs(owner).filter(dedupe_key=dedupe_key).first()
     if not job:
         title = str(data.get('title') or '').strip()
         company = str(data.get('company') or '').strip()
         if not title or not company:
             return JsonResponse({'ok': False, 'error': 'Job identifier required.'}, status=400)
-        job = TrackedJob.objects.create(
-            owner=owner,
-            dedupe_key=make_dedupe_key(company, title),
-            title=title,
-            company=company,
-            apply_phone=str(data.get('apply_phone') or '').strip(),
-            apply_url=str(data.get('apply_url') or '').strip(),
-            source=str(data.get('source') or 'WhatsApp Apply').strip(),
-        )
+        wa_fields = _clamp_tracked_fields({
+            'dedupe_key': make_dedupe_key(company, title),
+            'title': title,
+            'company': company,
+            'apply_phone': str(data.get('apply_phone') or ''),
+            'apply_url': str(data.get('apply_url') or ''),
+            'source': str(data.get('source') or 'WhatsApp Apply'),
+        })
+        job = TrackedJob.objects.create(owner=owner, **wa_fields)
     job.whatsapp_sent = True
     job.whatsapp_sent_at = datetime.now().strftime('%Y-%m-%d %H:%M IST')
     if job.status == 'saved':
@@ -941,21 +974,23 @@ def api_apply_email(request):
     title = str(job_meta.get('title') or '').strip()
     company = str(job_meta.get('company') or '').strip()
     if sent_via == 'n8n_gmail' and title and company:
-        dedupe_key = str(job_meta.get('dedupe_key') or make_dedupe_key(company, title)).lower().strip()
+        dedupe_key = str(job_meta.get('dedupe_key') or make_dedupe_key(company, title)).lower().strip()[:180]
         tracked_job = _jobs_qs(owner).filter(dedupe_key=dedupe_key).first()
         email_defaults = {
-            'title': title,
-            'company': company,
-            'job_location': str(job_meta.get('job_location') or ''),
-            'apply_url': str(job_meta.get('apply_url') or ''),
-            'apply_email': to,
-            'apply_phone': str(job_meta.get('apply_phone') or ''),
-            'source': str(job_meta.get('source') or 'Job Dhundo Web'),
+            **_clamp_tracked_fields({
+                'title': title,
+                'company': company,
+                'job_location': str(job_meta.get('job_location') or ''),
+                'apply_url': str(job_meta.get('apply_url') or ''),
+                'apply_email': to,
+                'apply_phone': str(job_meta.get('apply_phone') or ''),
+                'source': str(job_meta.get('source') or 'Job Dhundo Web'),
+                'status': 'applied',
+                'run_date': today_ist(),
+                'followup_due': add_days_ist(today_ist(), 7),
+            }),
             'score': int(job_meta.get('score') or 0),
-            'status': 'applied',
             'reason': f'Applied via 1-click Gmail from Job Dhundo ({today_ist()})',
-            'run_date': today_ist(),
-            'followup_due': add_days_ist(today_ist(), 7),
         }
         if tracked_job:
             for k, v in email_defaults.items():

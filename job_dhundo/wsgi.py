@@ -19,8 +19,17 @@ def _bootstrap_vercel_db() -> None:
             from django.db import connection
 
             existing = connection.introspection.table_names()
+            needs_url_migration = False
+            if 'jobs_trackedjob' in existing:
+                with connection.cursor() as cur:
+                    cur.execute(
+                        "SELECT data_type FROM information_schema.columns "
+                        "WHERE table_name = 'jobs_trackedjob' AND column_name = 'apply_url'"
+                    )
+                    row = cur.fetchone()
+                    needs_url_migration = bool(row and row[0] == 'character varying')
             connection.close()
-            if 'jobs_trackedjob' in existing and 'jobs_searchcache' in existing:
+            if 'jobs_trackedjob' in existing and 'jobs_searchcache' in existing and not needs_url_migration:
                 return
             unpooled = os.getenv('DATABASE_URL_UNPOOLED', '').strip()
             env = {**os.environ, 'DATABASE_URL': unpooled} if unpooled else dict(os.environ)

@@ -23,7 +23,7 @@ class TrackedJob(models.Model):
     title = models.CharField(max_length=200)
     company = models.CharField(max_length=160)
     job_location = models.CharField(max_length=180, blank=True, default='')
-    apply_url = models.URLField(max_length=800, blank=True, default='')
+    apply_url = models.TextField(blank=True, default='')
     apply_email = models.CharField(max_length=200, blank=True, default='')
     apply_phone = models.CharField(max_length=40, blank=True, default='', db_index=True)
     source = models.CharField(max_length=80, blank=True, default='Job Dhundo Web')
