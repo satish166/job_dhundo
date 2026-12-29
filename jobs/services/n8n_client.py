@@ -24,6 +24,7 @@ def get_integration_status() -> dict:
         'joobleConfigured': bool(settings.JOOBLE_API_KEY),
         'atsConfigured': True,
         'whatsappCloudConfigured': False,
+        'googleOAuthConfigured': bool(settings.GOOGLE_OAUTH_CLIENT_ID and settings.GOOGLE_OAUTH_CLIENT_SECRET),
         'dbEngine': db_engine,
         'storageMode': f'n8n+{db_engine}' if configured else db_engine,
     }

@@ -29,7 +29,10 @@
     cached: false,
     cachedAgeMinutes: 0,
     trackerView: 'list',
-    auth: { authenticated: false, username: '' },
+    auth: { authenticated: false, isOwner: false, username: '', email: '', googleOAuthConfigured: false },
+    emailAccount: { connected: false, provider: '', email: '', canReadJobs: false, canSendEmail: false, lastSyncedAt: null, lastSyncCount: 0, lastError: '' },
+    deepMode: false,
+    pendingAuthAction: null,
     currentMatchJob: null,
     currentMatchSubject: '',
     selectedPlatforms: loadSavedPlatformSelection(),
@@ -40,11 +43,7 @@
     today: '',
     waQueue: { ready: [], skipped: [] },
     messages: [],
-    sessionId: 'jd-web-' + (localStorage.getItem('jd_session_id') || (() => {
-      const id = Math.random().toString(36).slice(2, 10);
-      localStorage.setItem('jd_session_id', id);
-      return id;
-    })()),
+    sessionId: 'guest-init-' + Math.random().toString(36).slice(2, 10),
     ttsEnabled: false,
     currentApplyJob: null,
   };
@@ -194,18 +193,218 @@
     }
     const res = await fetch(url, { ...opts, headers });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(data.error || data.message || `HTTP ${res.status}`);
+      err.authRequired = Boolean(data.authRequired || res.status === 401);
+      err.extra = data;
+      throw err;
+    }
     return data;
+  }
+
+  let authMode = 'login';
+  let startAuthMode = 'login';
+
+  function setFormError(boxId, message, actionBtn = null) {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    if (!message) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = `<div>${esc(message)}</div>`;
+    if (actionBtn) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'underline font-bold text-indigo-300 hover:text-white transition text-[11px]';
+      btn.textContent = actionBtn.label;
+      btn.addEventListener('click', actionBtn.onClick);
+      box.appendChild(btn);
+    }
+    box.classList.remove('hidden');
+  }
+
+  async function runEmailExistsCheck(email, msgId, onSwitchToLogin) {
+    const msgEl = document.getElementById(msgId);
+    if (!msgEl) return false;
+    const val = (email || '').trim().toLowerCase();
+    if (!val || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+      msgEl.classList.add('hidden');
+      msgEl.innerHTML = '';
+      return false;
+    }
+    try {
+      const res = await api(`/api/auth/check-exists/?email=${encodeURIComponent(val)}`);
+      if (res.emailExists || res.exists) {
+        msgEl.className = 'text-[11px] font-semibold mt-1 text-amber-400 flex flex-wrap items-center gap-2';
+        msgEl.innerHTML = '<span>⚠️ Yeh email pehle se registered hai!</span>';
+        const swBtn = document.createElement('button');
+        swBtn.type = 'button';
+        swBtn.className = 'underline text-indigo-300 hover:text-white font-bold';
+        swBtn.textContent = 'Sign In karein ->';
+        swBtn.addEventListener('click', () => onSwitchToLogin(val));
+        msgEl.appendChild(swBtn);
+        return true;
+      }
+      msgEl.className = 'text-[11px] font-semibold mt-1 text-emerald-400';
+      msgEl.textContent = '✓ Naya email — ready to register!';
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setAuthModalMode(mode) {
+    authMode = mode === 'signup' ? 'signup' : 'login';
+    const isSignup = authMode === 'signup';
+    const lBtn = document.getElementById('auth-mode-login');
+    const sBtn = document.getElementById('auth-mode-signup');
+    if (lBtn) lBtn.classList.toggle('active', !isSignup);
+    if (sBtn) sBtn.classList.toggle('active', isSignup);
+    document.getElementById('auth-email-wrap')?.classList.toggle('hidden', !isSignup);
+    document.getElementById('auth-signup-extra')?.classList.toggle('hidden', !isSignup);
+    document.getElementById('auth-username-wrap')?.classList.toggle('hidden', isSignup);
+    ['auth-fullname', 'auth-email', 'auth-role', 'auth-location', 'auth-skills'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.required = isSignup;
+    });
+    const unameEl = document.getElementById('auth-username');
+    if (unameEl) unameEl.required = !isSignup;
+    setFormError('auth-modal-error', '');
+    const subBtn = document.getElementById('btn-auth-submit');
+    if (subBtn) subBtn.textContent = isSignup ? 'Create Account & Continue' : 'Sign In';
+  }
+
+  function setStartAuthMode(mode) {
+    startAuthMode = mode === 'signup' ? 'signup' : 'login';
+    const isSignup = startAuthMode === 'signup';
+    const lBtn = document.getElementById('start-mode-login');
+    const sBtn = document.getElementById('start-mode-signup');
+    if (lBtn) lBtn.classList.toggle('active', !isSignup);
+    if (sBtn) sBtn.classList.toggle('active', isSignup);
+    document.getElementById('start-signup-fields')?.classList.toggle('hidden', !isSignup);
+    document.getElementById('start-username-wrap')?.classList.toggle('hidden', isSignup);
+    ['start-fullname', 'start-email', 'start-role', 'start-location', 'start-skills'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.required = isSignup;
+    });
+    const unameEl = document.getElementById('start-username');
+    if (unameEl) unameEl.required = !isSignup;
+    setFormError('start-auth-error', '');
+    const hd = document.getElementById('start-heading');
+    const subHd = document.getElementById('start-subheading');
+    if (hd) hd.textContent = isSignup ? 'Create Free Account ✨' : 'Welcome Back 👋';
+    if (subHd) {
+      subHd.textContent = isSignup
+        ? 'Sabhi * required fields bharo — personalized Deep Search & Gmail sync turant ready.'
+        : 'Apne private account mein Sign In karo ya Free Register se start karo.';
+    }
+    const sub = document.getElementById('btn-start-submit');
+    if (sub) {
+      sub.innerHTML = isSignup
+        ? '<i data-lucide="user-plus" class="w-4 h-4"></i> <span>Create Private Account &amp; Start</span>'
+        : '<i data-lucide="log-in" class="w-4 h-4"></i> <span>Sign In &amp; Unlock Deep Search</span>';
+    }
+    refreshIcons();
+  }
+
+  function openStartAuthScreen(mode = 'login') {
+    setStartAuthMode(mode);
+    document.getElementById('start-google-wrap')?.classList.toggle('hidden', !state.auth.googleOAuthConfigured);
+    document.getElementById('start-auth-screen')?.classList.remove('hidden');
+    refreshIcons();
+  }
+
+  function closeStartAuthScreen(asGuest = true) {
+    if (asGuest) sessionStorage.setItem('jd_guest_browse', '1');
+    document.getElementById('start-auth-screen')?.classList.add('hidden');
+  }
+
+  function openAuthModal(mode = 'login', reason = '') {
+    setAuthModalMode(mode);
+    const banner = document.getElementById('auth-reason-banner');
+    if (banner) {
+      banner.textContent = reason || '';
+      banner.classList.toggle('hidden', !reason);
+    }
+    document.getElementById('auth-google-modal-wrap')?.classList.toggle('hidden', state.auth.authenticated || !state.auth.googleOAuthConfigured);
+    document.getElementById('auth-modal')?.classList.remove('hidden');
+    refreshIcons();
+  }
+
+  function requireAuth(reason, actionFn = null) {
+    if (state.auth.authenticated) return true;
+    state.pendingAuthAction = typeof actionFn === 'function' ? actionFn : null;
+    openAuthModal('login', reason || 'Is feature ke liye pehle Login ya Free Register karein.');
+    return false;
+  }
+
+  function ensureUserChatSession(forceNew = false) {
+    if (!state.auth.authenticated || !state.auth.username) {
+      if (forceNew || !String(state.sessionId || '').startsWith('guest-')) {
+        state.sessionId = 'guest-' + Math.random().toString(36).slice(2, 10);
+      }
+      return state.sessionId;
+    }
+    const key = `jd_chat_session_${state.auth.username.toLowerCase()}`;
+    let sid = forceNew ? '' : (localStorage.getItem(key) || '');
+    if (!sid) {
+      const slug = state.auth.username.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14) || 'user';
+      sid = `jd-${slug}-${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
+      localStorage.setItem(key, sid);
+    }
+    state.sessionId = sid;
+    return sid;
+  }
+
+  async function startNewChat() {
+    ensureUserChatSession(true);
+    state.messages = [];
+    await loadChatHistory();
+    toast('Nayi AI chat start ho gayi!', 'info');
+  }
+
+  async function onAuthSuccess(toastMsg, isNewAccount = false) {
+    sessionStorage.removeItem('jd_guest_browse');
+    document.getElementById('start-auth-screen')?.classList.add('hidden');
+    document.getElementById('auth-modal')?.classList.add('hidden');
+    toast(toastMsg, 'success');
+    await Promise.all([loadStatus(), refreshAuthStatus(), loadProfile(), loadTracker(false), loadWhatsAppQueue()]);
+    ensureUserChatSession(Boolean(isNewAccount));
+    await loadChatHistory();
+    const qEl = document.getElementById('search-query');
+    if (qEl && !qEl.value.trim() && state.profile?.targetRole) {
+      qEl.value = state.profile.targetRole;
+    }
+    const fn = state.pendingAuthAction;
+    state.pendingAuthAction = null;
+    if (fn) {
+      try { await fn(); } catch (_) {}
+    } else {
+      await searchJobs(null, false, { deep: true });
+    }
   }
 
   function refreshIcons() {
     if (window.lucide) lucide.createIcons();
   }
 
-  // --- Theme ---
+  // --- Theme & Curated Palettes ---
+  function applyPalette(palette) {
+    const allowed = ['indigo', 'ocean', 'rose', 'gold'];
+    const picked = allowed.includes(palette) ? palette : 'indigo';
+    document.documentElement.setAttribute('data-palette', picked);
+    localStorage.setItem('jd_palette', picked);
+    document.querySelectorAll('[data-set-palette]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.setPalette === picked);
+    });
+  }
+
   function initTheme() {
     const saved = localStorage.getItem('jd_theme');
-    if (saved === 'dark') document.documentElement.classList.add('dark');
+    if (saved !== 'light') document.documentElement.classList.add('dark');
+    applyPalette(localStorage.getItem('jd_palette') || 'indigo');
     const toggle = () => {
       const dark = document.documentElement.classList.toggle('dark');
       localStorage.setItem('jd_theme', dark ? 'dark' : 'light');
@@ -213,6 +412,10 @@
     };
     document.getElementById('btn-theme-toggle')?.addEventListener('click', toggle);
     document.getElementById('btn-theme-toggle-mobile')?.addEventListener('click', toggle);
+    document.getElementById('btn-start-theme-toggle')?.addEventListener('click', toggle);
+    document.querySelectorAll('[data-set-palette]').forEach((btn) => {
+      btn.addEventListener('click', () => applyPalette(btn.dataset.setPalette));
+    });
   }
 
   // --- Navigation ---
@@ -238,6 +441,9 @@
   async function loadStatus() {
     const data = await api('/api/status/');
     state.status = data;
+    state.auth.isOwner = Boolean(data.isOwner);
+    state.auth.googleOAuthConfigured = Boolean(data.googleOAuthConfigured);
+    if (data.emailAccount) state.emailAccount = data.emailAccount;
     const badge = document.getElementById('assistant-mode-badge');
     if (badge) {
       badge.textContent = data.n8nConfigured
@@ -245,30 +451,153 @@
         : 'AI Career Assistant Ready · Search, Apply & WhatsApp';
     }
     renderIntegrations();
+    renderUserGmailPanel();
+  }
+
+  function renderUserGmailPanel() {
+    const el = document.getElementById('user-gmail-panel');
+    if (!el) return;
+    if (!state.auth.authenticated) {
+      el.innerHTML = `
+        <div class="p-3 rounded-xl jd-surface-2 border space-y-2.5" style="border-color: var(--jd-border)">
+          <p class="jd-muted">Login ya Free Register karne ke baad aap apna personal Gmail connect kar sakte hain — aapke LinkedIn/Naukri/Indeed alerts automatically yahan aayenge aur 1-click mail aapki Gmail se jayegi.</p>
+          <button type="button" id="btn-gmail-panel-login" class="jd-btn-primary px-3 py-2 rounded-lg text-xs inline-flex items-center gap-1.5">
+            <i data-lucide="log-in" class="w-3.5 h-3.5"></i> Login / Free Register
+          </button>
+        </div>
+      `;
+      document.getElementById('btn-gmail-panel-login')?.addEventListener('click', () => openAuthModal('login', 'Gmail connect karne ke liye Login ya Register karein.'));
+      refreshIcons();
+      return;
+    }
+
+    const acct = state.emailAccount || {};
+    if (acct.connected) {
+      const provLabel = acct.provider === 'google_oauth' ? 'Google OAuth' : 'Gmail App Password (IMAP/SMTP)';
+      el.innerHTML = `
+        <div class="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                <span>Connected: ${esc(acct.email)}</span>
+              </div>
+              <div class="text-[11px] jd-muted mt-0.5">${esc(provLabel)} · Last synced jobs: ${Number(acct.lastSyncCount || 0)}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="btn-gmail-panel-sync" class="jd-btn-primary px-3 py-1.5 rounded-lg text-xs inline-flex items-center gap-1">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync My Gmail Now
+              </button>
+              <button type="button" id="btn-gmail-panel-disconnect" class="px-2.5 py-1.5 rounded-lg border border-rose-300 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/40 transition">
+                Disconnect
+              </button>
+            </div>
+          </div>
+          ${acct.lastError ? `<div class="text-[11px] text-rose-600 font-semibold">⚠️ ${esc(acct.lastError)}</div>` : ''}
+        </div>
+      `;
+      document.getElementById('btn-gmail-panel-sync')?.addEventListener('click', async () => {
+        const b = document.getElementById('btn-gmail-panel-sync');
+        if (b) { b.disabled = true; b.textContent = 'Syncing Gmail...'; }
+        try {
+          const res = await api('/api/email/sync/', { method: 'POST', body: '{}' });
+          state.emailAccount = res.emailAccount || state.emailAccount;
+          toast(`Synced ${res.syncedCount || 0} job(s) from ${res.email}!`, 'success');
+          renderUserGmailPanel();
+          await Promise.all([loadTracker(false), searchJobs(null, false, { deep: true })]);
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          if (b) { b.disabled = false; b.textContent = 'Sync My Gmail Now'; }
+        }
+      });
+      document.getElementById('btn-gmail-panel-disconnect')?.addEventListener('click', async () => {
+        await api('/api/email/disconnect/', { method: 'POST', body: '{}' });
+        state.emailAccount = { connected: false, provider: '', email: '' };
+        toast('Gmail disconnected.', 'info');
+        renderUserGmailPanel();
+        renderIntegrations();
+      });
+      refreshIcons();
+      return;
+    }
+
+    const defaultEmail = state.profile?.email || state.auth?.email || '';
+    el.innerHTML = `
+      <div class="space-y-3">
+        ${state.auth.googleOAuthConfigured ? `
+          <a href="/api/auth/google/start/?intent=connect" class="w-full py-2.5 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-2 hover:border-indigo-500 transition jd-surface-2" style="border-color: var(--jd-border)">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.7-2.6C16.9 3.3 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-2H12z"/></svg>
+            <span>1-Click Connect via Google OAuth</span>
+          </a>
+        ` : ''}
+        <form id="gmail-apppw-form" class="p-3 rounded-xl jd-surface-2 border space-y-2" style="border-color: var(--jd-border)">
+          <div class="font-bold text-xs">Gmail App Password Connect (Instant — Har User Ke Liye Works)</div>
+          <p class="text-[11px] jd-muted">Google Account → Security → 2-Step Verification → <strong>App Passwords</strong> se 16-letter code bana kar niche daalo. Encrypted sirf aapke account mein save hoga.</p>
+          <input id="gmail-connect-email" type="email" required value="${esc(defaultEmail)}" class="jd-input w-full rounded-lg px-2.5 py-2 text-xs" placeholder="yourname@gmail.com" />
+          <input id="gmail-connect-pw" type="password" required minlength="8" class="jd-input w-full rounded-lg px-2.5 py-2 text-xs" placeholder="16-char Google App Password" />
+          <button type="submit" id="btn-connect-gmail-pw" class="w-full jd-btn-primary rounded-lg py-2 text-xs font-bold">Verify, Connect &amp; Sync Gmail Alerts</button>
+        </form>
+      </div>
+    `;
+    document.getElementById('gmail-apppw-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const email = document.getElementById('gmail-connect-email')?.value.trim() || '';
+      const appPassword = document.getElementById('gmail-connect-pw')?.value || '';
+      const btn = document.getElementById('btn-connect-gmail-pw');
+      if (btn) { btn.disabled = true; btn.textContent = 'Verifying IMAP login...'; }
+      try {
+        const res = await api('/api/email/connect-app-password/', {
+          method: 'POST',
+          body: JSON.stringify({ email, appPassword }),
+        });
+        state.emailAccount = res.emailAccount || { connected: true, email };
+        toast(`Gmail connected! ${res.syncedCount || 0} job alert(s) synced.`, 'success');
+        if (res.syncError) toast(res.syncError, 'warn');
+        renderUserGmailPanel();
+        renderIntegrations();
+        await Promise.all([loadTracker(false), searchJobs(null, false, { deep: true })]);
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Verify, Connect & Sync Gmail Alerts'; }
+      }
+    });
+    refreshIcons();
   }
 
   function renderIntegrations() {
+    const card = document.getElementById('integrations-card');
+    const listEl = document.getElementById('integration-list');
+    const isAdmin = Boolean(state.auth.authenticated && state.auth.isOwner);
+    if (card) card.classList.toggle('hidden', !isAdmin);
+    if (!isAdmin) {
+      if (listEl) listEl.innerHTML = '';
+      return;
+    }
     const s = state.status;
     const isPg = s.dbEngine === 'postgresql';
+    const gmailConnected = Boolean(state.emailAccount?.connected);
     const items = [
       ['Primary Database', true, isPg ? 'PostgreSQL Active' : 'SQLite (set DATABASE_URL for PG)'],
       ['n8n API Bridge (job-dhundo-api)', s.n8nConfigured, s.n8nConfigured ? 'Connected' : 'Add API Key'],
       ['AI Career Assistant (GPT + Web)', s.n8nConfigured, s.n8nConfigured ? 'Live' : 'Smart Local Fallback'],
-      ['1-Click Gmail Send (n8n)', s.n8nConfigured, s.n8nConfigured ? 'Active' : 'mailto: Fallback'],
+      ['1-Click Gmail Send (Owner)', gmailConnected || s.n8nConfigured, gmailConnected ? 'My Gmail Connected' : (s.n8nConfigured ? 'Active' : 'Connect Gmail')],
       ['WhatsApp Links (wa.me)', true, 'Free 1-Click Active'],
-      ['WhatsApp Cloud API (Auto-send)', false, 'Not Connected'],
       ['ATS Boards (Greenhouse/Lever/Ashby)', true, 'Live · 0 Key'],
       ['Adzuna India Feed', s.adzunaConfigured, s.adzunaConfigured ? 'Active' : 'Optional Key'],
       ['JSearch (LinkedIn/Indeed/Glassdoor)', s.jsearchConfigured, s.jsearchConfigured ? 'Active' : 'Optional Key'],
       ['SerpApi Google Jobs (All Boards)', s.serpapiConfigured, s.serpapiConfigured ? 'Active' : 'Optional Key'],
       ['Jooble India API', s.joobleConfigured, s.joobleConfigured ? 'Active' : 'Optional Key'],
     ];
-    document.getElementById('integration-list').innerHTML = items.map(([name, ok, tag]) => `
-      <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl jd-surface-2 border" style="border-color: var(--jd-border)">
-        <span class="font-medium">${esc(name)}</span>
-        <span class="jd-pill ${ok ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300' : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}">${esc(tag)}</span>
-      </div>
-    `).join('');
+    if (listEl) {
+      listEl.innerHTML = items.map(([name, ok, tag]) => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl jd-surface-2 border" style="border-color: var(--jd-border)">
+          <span class="font-medium truncate">${esc(name)}</span>
+          <span class="jd-pill shrink-0 ${ok ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300' : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}">${esc(tag)}</span>
+        </div>
+      `).join('');
+    }
   }
 
   async function loadProfile() {
@@ -292,6 +621,7 @@
 
   async function saveProfile(e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (!requireAuth('Apni profile save karne ke liye pehle Login ya Register karein.', () => saveProfile())) return;
     const payload = {
       fullName: document.getElementById('prof-name').value,
       email: document.getElementById('prof-email').value,
@@ -313,15 +643,19 @@
   }
 
   // --- Discover ---
-  async function searchJobs(e, forceRefresh = false) {
+  async function searchJobs(e, forceRefresh = false, opts = {}) {
     if (e && e.preventDefault) e.preventDefault();
+    const wantDeep = Boolean(opts.deep || forceRefresh);
+    if (!state.auth.authenticated && wantDeep) {
+      return requireAuth('Deep Search (All 18+ Boards, Personalized Match & Gmail Alerts) unlock karne ke liye Login ya Register karein.', () => searchJobs(null, forceRefresh, { deep: true }));
+    }
     const q = (document.getElementById('search-query')?.value || '').trim();
     const location = (document.getElementById('search-location')?.value || '').trim() || 'India';
     const fresher = document.getElementById('search-fresher')?.checked ? '1' : '0';
     state.lastQuery = q;
     const btn = document.getElementById('btn-search-submit');
     btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Searching...</span>';
+    btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>...</span>';
     refreshIcons();
 
     const grid = document.getElementById('discover-grid');
@@ -336,10 +670,12 @@
     try {
       const pList = (state.selectedPlatforms.length ? state.selectedPlatforms : CORE_PLATFORMS).join(',');
       const refreshParam = forceRefresh ? '&refresh=1' : '';
-      const data = await api(`/api/jobs/search/?q=${encodeURIComponent(q)}&location=${encodeURIComponent(location)}&fresher=${fresher}&platforms=${encodeURIComponent(pList)}${refreshParam}`);
+      const deepParam = state.auth.authenticated ? '&deep=1' : '&deep=0';
+      const data = await api(`/api/jobs/search/?q=${encodeURIComponent(q)}&location=${encodeURIComponent(location)}&fresher=${fresher}&platforms=${encodeURIComponent(pList)}${deepParam}${refreshParam}`);
       state.discovered = data.jobs || [];
       state.launchers = data.launchers || [];
       state.sources = data.sources || [];
+      state.deepMode = Boolean(data.deepMode);
       state.liveKeysConfigured = Boolean(data.liveKeysConfigured);
       state.cached = Boolean(data.cached);
       state.cachedAgeMinutes = Number(data.cachedAgeMinutes || 0);
@@ -347,17 +683,22 @@
       renderSourceFilters();
       renderDiscovered();
       const shownCount = state.lastRenderedJobs.length;
-      if (state.liveKeysConfigured) {
-        toast(`Showing ${shownCount} jobs${state.cached ? ` (cached ${state.cachedAgeMinutes}m ago — quota saved!)` : ''}!`, 'success');
+      if (!state.auth.authenticated) {
+        toast(`Showing ${shownCount} default public jobs (Deep Search aur Apply ke liye Login karein).`, 'info');
+      } else if (state.liveKeysConfigured) {
+        toast(`Deep Search: ${shownCount} jobs${state.cached ? ` (cached ${state.cachedAgeMinutes}m ago)` : ''}!`, 'success');
       } else {
-        toast(`${shownCount} saved matching jobs dikh rahi hain (live auto-fetch ke liye SerpApi / JSearch key lagao).`, 'info');
+        toast(`Deep Search: ${shownCount} personalized & ATS jobs ready!`, 'success');
       }
     } catch (err) {
+      if (err.authRequired) {
+        requireAuth(err.message, () => searchJobs(null, forceRefresh, { deep: true }));
+      }
       grid.innerHTML = `<div class="col-span-full jd-card p-8 text-center text-sm text-rose-500">${esc(err.message)}</div>`;
       toast(err.message, 'error');
     } finally {
       btn.disabled = false;
-      btn.innerHTML = '<i data-lucide="search" class="w-4 h-4"></i><span>Search Jobs</span>';
+      btn.innerHTML = '<i data-lucide="search" class="w-4 h-4 shrink-0"></i><span>Search</span>';
       refreshIcons();
     }
   }
@@ -1006,7 +1347,7 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5 pt-3 border-t" style="border-color: var(--jd-border)">
-            <a href="${esc(safeUrl(j.apply_url))}" target="_blank" rel="noopener noreferrer" class="jd-btn-primary text-xs px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1">
+            <a href="${esc(safeUrl(j.apply_url))}" data-action="apply-link" data-key="${esc(j.dedupe_key)}" target="_blank" rel="noopener noreferrer" class="jd-btn-primary text-xs px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1">
               <i data-lucide="external-link" class="w-3 h-3"></i> Apply
             </a>
             <button data-action="mail" data-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2 py-1.5 rounded-lg border hover:border-indigo-400 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
@@ -1032,6 +1373,18 @@
       `;
     }).join('');
 
+    grid.querySelectorAll('[data-action="apply-link"]').forEach((link) => {
+      link.addEventListener('click', (ev) => {
+        const job = state.lastRenderedJobs.find((x) => x.dedupe_key === link.dataset.key);
+        if (!job) return;
+        if (!state.auth.authenticated) {
+          ev.preventDefault();
+          requireAuth('Job par apply karne ke liye pehle Login ya Free Register karein.', () => {
+            if (safeUrl(job.apply_url)) window.open(safeUrl(job.apply_url), '_blank', 'noopener,noreferrer');
+          });
+        }
+      });
+    });
     grid.querySelectorAll('[data-action="mail"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const job = state.lastRenderedJobs.find((x) => x.dedupe_key === btn.dataset.key);
@@ -1058,9 +1411,18 @@
       });
     });
     grid.querySelectorAll('[data-action="wa-click"]').forEach((link) => {
-      link.addEventListener('click', async () => {
+      link.addEventListener('click', async (ev) => {
         const job = state.lastRenderedJobs.find((x) => x.dedupe_key === link.dataset.key);
-        if (job) await saveJob(job, 'saved');
+        if (!job) return;
+        if (!state.auth.authenticated) {
+          ev.preventDefault();
+          requireAuth('WhatsApp par apply karne ke liye pehle Login ya Free Register karein.', async () => {
+            if (link.href) window.open(link.href, '_blank', 'noopener,noreferrer');
+            await saveJob(job, 'saved');
+          });
+          return;
+        }
+        await saveJob(job, 'saved');
       });
     });
     refreshIcons();
@@ -1102,6 +1464,7 @@
   }
 
   async function saveJob(job, status = 'saved') {
+    if (!requireAuth('Job save ya update karne ke liye pehle Login ya Register karein.', () => saveJob(job, status))) return;
     try {
       const res = await api('/api/jobs/log/', {
         method: 'POST',
@@ -1127,6 +1490,29 @@
   }
 
   function renderTracker() {
+    if (!state.auth.authenticated) {
+      const container = document.getElementById('tracker-list');
+      const kanbanEl = document.getElementById('tracker-kanban');
+      if (kanbanEl) kanbanEl.classList.add('hidden');
+      if (container) {
+        container.classList.remove('hidden');
+        container.innerHTML = `
+          <div class="jd-card p-8 text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center mx-auto">
+              <i data-lucide="lock" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-base font-extrabold">Private Job Tracker</h3>
+            <p class="text-xs jd-muted max-w-md mx-auto">Apne saved jobs, follow-up reminders aur email applications privately save karne ke liye Login ya Free Register karein.</p>
+            <button type="button" id="btn-tracker-login-cta" class="jd-btn-primary px-4 py-2 rounded-xl text-xs inline-flex items-center gap-1.5">
+              <i data-lucide="log-in" class="w-3.5 h-3.5"></i> Login / Free Register
+            </button>
+          </div>
+        `;
+        document.getElementById('btn-tracker-login-cta')?.addEventListener('click', () => openAuthModal('login', 'Private Job Tracker dekhne ke liye Login karein.'));
+        refreshIcons();
+      }
+      return;
+    }
     const c = state.counts;
     document.getElementById('tracker-stats').innerHTML = [
       ['Total Jobs', c.total || 0, 'text-slate-900 dark:text-white'],
@@ -1266,6 +1652,29 @@
 
   // --- WhatsApp Queue ---
   async function loadWhatsAppQueue() {
+    if (!state.auth.authenticated) {
+      document.getElementById('nav-wa-count').textContent = 0;
+      const statsEl = document.getElementById('wa-stats');
+      if (statsEl) statsEl.innerHTML = '';
+      const readyEl = document.getElementById('wa-ready-list');
+      if (readyEl) {
+        readyEl.innerHTML = `
+          <div class="jd-card p-8 text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
+              <i data-lucide="lock" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-base font-extrabold">Login Required for WhatsApp Queue</h3>
+            <p class="text-xs jd-muted max-w-md mx-auto">Recruiters ko 1-click WhatsApp apply aur saved numbers track karne ke liye pehle Login ya Free Register karein.</p>
+            <button type="button" id="btn-wa-login-cta" class="jd-btn-primary px-4 py-2 rounded-xl text-xs inline-flex items-center gap-1.5">
+              <i data-lucide="log-in" class="w-3.5 h-3.5"></i> Login / Free Register
+            </button>
+          </div>
+        `;
+        document.getElementById('btn-wa-login-cta')?.addEventListener('click', () => openAuthModal('login', 'WhatsApp Queue kholne ke liye Login karein.'));
+        refreshIcons();
+      }
+      return;
+    }
     const data = await api('/api/whatsapp/queue/');
     state.waQueue = data;
     document.getElementById('nav-wa-count').textContent = data.readyCount || 0;
@@ -1395,14 +1804,23 @@
 
   // --- Assistant ---
   async function loadChatHistory() {
+    ensureUserChatSession(false);
     const data = await api(`/api/assistant/chat/?sessionId=${encodeURIComponent(state.sessionId)}`);
     state.messages = data.messages || [];
     if (!state.messages.length) {
+      const greetingName = state.auth.authenticated
+        ? (state.profile?.fullName || state.auth.username || 'Friend')
+        : 'Guest';
+      const mailNote = state.emailAccount?.connected
+        ? `\n\n✅ Aapki Gmail (\`${state.emailAccount.email}\`) connected hai — apply karte waqt isi se email jayegi.`
+        : (state.auth.authenticated && !state.auth.isOwner
+          ? '\n\n💡 1-click email apply ke liye **Profile -> My Gmail Access** mein apna Gmail connect karein.'
+          : '');
       state.messages = [{
-        id: 'welcome',
+        id: 'welcome-' + state.sessionId,
         role: 'assistant',
-        source: state.status.n8nConfigured ? 'n8n' : 'local',
-        content: 'Hi! Main tumhara **Job Dhundo AI Career Assistant** hoon.\n\nMujhe bolo:\n- *"Remote Python Data Science jobs dhundo"*\n- *"Best job apply karo mere behalf pe"*\n- *"Job list me jiska number available hai unko WhatsApp msg bhejo"*\n- *"Mere saved jobs aur follow-ups dikhao"*',
+        source: (state.auth.isOwner && state.status.n8nConfigured) ? 'n8n' : 'local',
+        content: `Hi **${greetingName}**! Main tumhara **Job Dhundo AI Career Assistant** hoon.${mailNote}\n\nYeh try karo:\n- *"Python Developer jobs dhundo"*\n- *"Best job apply karo mere behalf pe"*\n- *"Job list me jiska number ho usko WhatsApp msg bhejo"*\n- *"Mere saved jobs aur follow-ups dikhao"*`,
         cards: [],
       }];
     }
@@ -1604,7 +2022,9 @@
       state.messages.push(data.assistantMessage);
       renderMessages();
       const shouldSwitchToDiscover = Boolean(data.clientAction?.switchTab);
-      if (data.clientAction?.type === 'sync_gmail') {
+      if (data.clientAction?.type === 'require_auth') {
+        requireAuth(data.clientAction.message || 'Is action ke liye Login ya Register karein.');
+      } else if (data.clientAction?.type === 'sync_gmail') {
         await loadTracker(false);
         await searchJobs();
       } else if (data.clientAction?.type === 'filter_gmail') {
@@ -2457,32 +2877,37 @@
 
     // 10. Sync / Export / Add Modal / Live Gmail Sync
     if (/\b(export csv|download csv|csv download)\b/.test(lower)) {
+      if (!requireAuth('Tracker CSV download karne ke liye pehle Login karein.')) {
+        return ok('CSV export karne ke liye pehle Login ya Free Register karein.');
+      }
       window.location.href = '/api/jobs/export/';
       return ok('Job tracker ki CSV file download ho rahi hai.');
     }
     const wantsShowExistingGmail = /\b(from gmail|gmail jobs|gmail wale|gmail wali|gmail alerts?|sirf gmail|only gmail)\b/.test(lower)
       || (/\bgmail\s+se\b/.test(lower) && /\b(dikhao|dikhana|dikha|show|filter|whi|wohi|aayi|aye)\b/.test(lower) && !/\b(nayi|new|taaza|fresh|sync|pull)\b/.test(lower));
     if (!wantsShowExistingGmail && (/\b(sync gmail|gmail sync|refresh gmail|check gmail|nayi mail)\b/.test(lower) || (/\b(gmail|mail|email)\b/.test(lower) && /\b(nikal\w*|fetch|sync|laao|lao|check|refresh|pull)\b/.test(lower) && !/\b(draft|send|bhejo|filter|dikhao|dikhana|dikha|sirf|only email|jisme|jinme|kisme|kinme)\b/.test(lower)))) {
+      if (!requireAuth('Apne Gmail se nayi jobs fetch karne ke liye pehle Login ya Register karein.')) {
+        return ok('Gmail alerts sync karne ke liye pehle Login ya Register karein aur Profile mein apna Gmail connect karein.');
+      }
       const spokenPlatforms = Array.from(new Set(lower.replace(/\blinkdin\b/g, 'linkedin').replace(/\bnoukri\b/g, 'naukri').replace(/\bindeen\b/g, 'indeed').replace(/\bglassdo+r\b/g, 'glassdoor').match(/\b(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|remotive|remoteok|jobicy|arbeitnow|himalayas|greenhouse|lever|ashby)\b/g) || []));
       maybeSwitchTab('discover');
       const syncRes = await loadTracker(true, true);
       if (spokenPlatforms.length) setSelectedPlatforms(spokenPlatforms);
       const srcEl = document.getElementById('filter-source');
       if (srcEl) srcEl.value = 'from_gmail';
-      await searchJobs();
+      await searchJobs(null, false, { deep: true });
       const gmailList = state.lastRenderedJobs.length ? state.lastRenderedJobs : getCombinedJobPool().filter((j) => isFromGmailJob(j));
       const gmailCnt = getCombinedJobPool().filter((j) => isFromGmailJob(j)).length;
       state.lastIntent = 'from_gmail';
       focusDiscoverGrid();
-      if (!syncRes.synced && syncRes.syncError) {
+      if (!state.auth.isOwner && !state.emailAccount?.connected) {
         return ok(
-          `⚠️ Live Gmail sync abhi offline hai (${syncRes.syncError}). Local DB me ${gmailCnt} From Gmail job(s) hain. Live Gmail alerts ke liye .env me N8N_JOB_DHUNDO_API_KEY save karke server restart karo.`,
-          { cards: jobCards(gmailList) },
+          'Apna personal Gmail connect karne ke liye Profile -> My Gmail Access mein jaao (Google OAuth ya 16-digit App Password).',
         );
       }
-      if (!state.status?.n8nConfigured && !syncRes.synced) {
+      if (!syncRes.synced && syncRes.syncError) {
         return ok(
-          `⚠️ Local server me N8N_JOB_DHUNDO_API_KEY active nahi hai, isliye live n8n Gmail alerts fetch nahi hui. Abhi DB me ${gmailCnt} From Gmail job(s) hain.`,
+          `⚠️ Live Gmail sync abhi offline hai (${syncRes.syncError}). Local DB me ${gmailCnt} From Gmail job(s) hain.`,
           { cards: jobCards(gmailList) },
         );
       }
@@ -2492,16 +2917,22 @@
       );
     }
     if (/\b(sync n8n|sync karo|n8n sync|tracker sync)\b/.test(lower)) {
-      const syncRes = await loadTracker(true, false);
-      await searchJobs();
-      if (!syncRes.synced && (!state.status?.n8nConfigured || syncRes.syncError)) {
-        return ok(`⚠️ n8n live sync abhi connected nahi hai${syncRes.syncError ? ` (${syncRes.syncError})` : ''}. Local DB me ${state.counts.total || 0} jobs hain.`);
+      if (!requireAuth('Tracker sync karne ke liye pehle Login karein.')) {
+        return ok('Tracker sync ke liye pehle Login karein.');
       }
-      return ok(`n8n job_hunt_log sync ho gaya! Total ${state.counts.total || 0} jobs hain.`, { cards: jobCards(state.lastRenderedJobs) });
+      const syncRes = await loadTracker(true, false);
+      await searchJobs(null, false, { deep: true });
+      if (!syncRes.synced && (!state.status?.n8nConfigured || syncRes.syncError)) {
+        return ok(`⚠️ Live sync abhi connected nahi hai${syncRes.syncError ? ` (${syncRes.syncError})` : ''}. Aapke private workspace me ${state.counts.total || 0} jobs hain.`);
+      }
+      return ok(`Sync ho gaya! Total ${state.counts.total || 0} jobs hain.`, { cards: jobCards(state.lastRenderedJobs) });
     }
     if (/\b(refresh live|live refresh|fresh jobs|cache clear|bypass cache)\b/.test(lower)) {
+      if (!requireAuth('Deep live refresh ke liye pehle Login karein.', () => searchJobs(null, true, { deep: true }))) {
+        return ok('Deep live refresh ke liye pehle Login ya Register karein.');
+      }
       maybeSwitchTab('discover');
-      await searchJobs(null, true);
+      await searchJobs(null, true, { deep: true });
       focusDiscoverGrid();
       return ok(`Live APIs fresh refresh kar di hain! ${state.lastRenderedJobs.length} jobs mili:\n${formatJobsBrief(state.lastRenderedJobs)}`, { cards: jobCards(state.lastRenderedJobs) });
     }
@@ -2970,6 +3401,7 @@
 
   // --- Apply Modal ---
   function openApplyModal(job, customSubject, customBody) {
+    if (!requireAuth('Recruiter ko mail / apply karne ke liye pehle Login ya Free Register karein.', () => openApplyModal(job, customSubject, customBody))) return;
     state.currentApplyJob = job;
     const draft = buildDraft(job);
     const to = safeApplyEmail(job.apply_email);
@@ -2983,9 +3415,20 @@
 
     const existing = state.tracked.find((x) => x.dedupe_key === job.dedupe_key);
     const warns = [];
+    if (state.emailAccount?.connected && state.emailAccount?.email) {
+      warns.push(`<div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300">✉️ Direct Send Ready: Yeh email <strong>aapki apni Gmail (${esc(state.emailAccount.email)})</strong> se bheji jayegi.</div>`);
+    } else if (state.auth.isOwner) {
+      warns.push('<div class="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300">✉️ Owner Account: n8n Gmail bridge / connected Gmail use hoga.</div>');
+    } else {
+      warns.push('<div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/50 text-xs font-semibold text-amber-800 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2"><span>ℹ️ Aapki Gmail abhi connect nahi hai — direct send ke liye apni Gmail connect karein (ya Mail App use karein).</span><button type="button" id="btn-apply-connect-gmail" class="underline font-bold">Connect Gmail -></button></div>');
+    }
     if (existing?.status === 'applied') warns.push('<div class="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-800 dark:text-amber-300">⚠️ Duplicate Warning: You already applied to this job in your tracker.</div>');
     if (job.scamFlags?.length) warns.push(`<div class="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">🚨 Scam Warning: ${esc(job.scamFlags.join(', '))} — Do NOT pay fees or share OTP!</div>`);
     document.getElementById('apply-modal-warnings').innerHTML = warns.join('');
+    document.getElementById('btn-apply-connect-gmail')?.addEventListener('click', () => {
+      document.getElementById('apply-modal')?.classList.add('hidden');
+      switchTab('profile');
+    });
 
     const refreshLinks = () => {
       const t = document.getElementById('apply-to').value.trim();
@@ -3047,6 +3490,7 @@
 
   // --- Add / Parse JD Modal ---
   function openAddModal(prefill = null) {
+    if (!requireAuth('Paste JD ya Job add karne ke liye pehle Login karein.', () => openAddModal(prefill))) return;
     document.getElementById('parse-alerts').innerHTML = '';
     document.getElementById('paste-jd-text').value = '';
     document.getElementById('add-dedupe').value = prefill?.dedupe_key || '';
@@ -3128,6 +3572,7 @@
       });
     });
     document.getElementById('btn-sync-gmail-discover')?.addEventListener('click', async () => {
+      if (!requireAuth('Apne Gmail se job alerts sync karne ke liye pehle Login ya Register karein.', () => document.getElementById('btn-sync-gmail-discover')?.click())) return;
       const btn = document.getElementById('btn-sync-gmail-discover');
       const prevHtml = btn ? btn.innerHTML : '';
       if (btn) {
@@ -3136,8 +3581,23 @@
         refreshIcons();
       }
       try {
-        await loadTracker(true, true);
-        await searchJobs();
+        const res = await fetch('/api/email/sync/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+          credentials: 'same-origin',
+          body: '{}',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data.needsEmailConnect) {
+          toast(data.error || 'Profile tab mein apna Gmail connect karein.', 'warn');
+          switchTab('profile');
+          return;
+        }
+        if (!res.ok) throw new Error(data.error || 'Gmail sync failed');
+        toast(`Synced ${data.syncedCount || 0} job(s) from Gmail!`, 'success');
+        await Promise.all([loadTracker(false), searchJobs(null, false, { deep: true })]);
+      } catch (err) {
+        toast(err.message, 'error');
       } finally {
         if (btn) {
           btn.disabled = false;
@@ -3146,7 +3606,14 @@
         }
       }
     });
-    document.getElementById('btn-refresh-live-top')?.addEventListener('click', () => searchJobs(null, true));
+    document.getElementById('btn-deep-search')?.addEventListener('click', () => {
+      if (!requireAuth('Deep Search (All 18+ Boards, Personalized Match & Gmail Alerts) unlock karne ke liye Login ya Free Register karein.', () => searchJobs(null, true, { deep: true }))) return;
+      searchJobs(null, true, { deep: true });
+    });
+    document.getElementById('btn-refresh-live-top')?.addEventListener('click', () => {
+      if (!requireAuth('Live API refresh (Deep Search) ke liye Login karein.', () => searchJobs(null, true, { deep: true }))) return;
+      searchJobs(null, true, { deep: true });
+    });
     document.getElementById('btn-select-top4-platforms')?.addEventListener('click', () => setSelectedPlatforms([...TOP4_PLATFORMS]));
     document.getElementById('btn-select-startups-platforms')?.addEventListener('click', () => setSelectedPlatforms([...STARTUP_PLATFORMS]));
     document.getElementById('btn-select-remote-platforms')?.addEventListener('click', () => setSelectedPlatforms([...REMOTE_ATS_PLATFORMS]));
@@ -3242,33 +3709,264 @@
     };
     document.getElementById('btn-auth-modal')?.addEventListener('click', () => {
       refreshAuthStatus();
-      document.getElementById('auth-modal')?.classList.remove('hidden');
+      openAuthModal('login');
     });
+    document.getElementById('btn-header-auth')?.addEventListener('click', () => {
+      refreshAuthStatus();
+      openAuthModal('login');
+    });
+    document.getElementById('btn-banner-login')?.addEventListener('click', () => openAuthModal('login'));
+    document.getElementById('btn-banner-start')?.addEventListener('click', () => openStartAuthScreen('login'));
     document.getElementById('btn-close-auth')?.addEventListener('click', () => document.getElementById('auth-modal')?.classList.add('hidden'));
-    document.getElementById('auth-mode-login')?.addEventListener('click', () => setAuthMode('login'));
-    document.getElementById('auth-mode-signup')?.addEventListener('click', () => setAuthMode('signup'));
+    document.getElementById('auth-mode-login')?.addEventListener('click', () => setAuthModalMode('login'));
+    document.getElementById('auth-mode-signup')?.addEventListener('click', () => setAuthModalMode('signup'));
+
+    document.getElementById('start-mode-login')?.addEventListener('click', () => setStartAuthMode('login'));
+    document.getElementById('start-mode-signup')?.addEventListener('click', () => setStartAuthMode('signup'));
+    document.getElementById('btn-explore-guest')?.addEventListener('click', () => {
+      closeStartAuthScreen(true);
+      toast('Guest Mode active — Default public jobs dekh rahe hain.', 'info');
+    });
+    document.getElementById('btn-start-close-x')?.addEventListener('click', () => closeStartAuthScreen(true));
+    document.querySelectorAll('[data-toggle-pw]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = document.getElementById(btn.dataset.togglePw);
+        if (!inp) return;
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        refreshIcons();
+      });
+    });
+
+    document.querySelectorAll('.jd-role-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('.jd-role-chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        const rInp = document.getElementById('start-role');
+        const sInp = document.getElementById('start-skills');
+        if (rInp && chip.dataset.rolePreset) rInp.value = chip.dataset.rolePreset;
+        if (sInp && chip.dataset.skillsPreset) sInp.value = chip.dataset.skillsPreset;
+      });
+    });
+
+    let startEmailTimer = null;
+    document.getElementById('start-email')?.addEventListener('input', (ev) => {
+      clearTimeout(startEmailTimer);
+      startEmailTimer = setTimeout(() => {
+        if (startAuthMode === 'signup') {
+          runEmailExistsCheck(ev.target.value, 'start-email-check-msg', (em) => {
+            setStartAuthMode('login');
+            const u = document.getElementById('start-username');
+            if (u) u.value = em;
+          });
+        }
+      }, 400);
+    });
+    document.getElementById('start-email')?.addEventListener('blur', (ev) => {
+      if (startAuthMode === 'signup') {
+        runEmailExistsCheck(ev.target.value, 'start-email-check-msg', (em) => {
+          setStartAuthMode('login');
+          const u = document.getElementById('start-username');
+          if (u) u.value = em;
+        });
+      }
+    });
+
+    let modalEmailTimer = null;
+    document.getElementById('auth-email')?.addEventListener('input', (ev) => {
+      clearTimeout(modalEmailTimer);
+      modalEmailTimer = setTimeout(() => {
+        if (authMode === 'signup') {
+          runEmailExistsCheck(ev.target.value, 'auth-email-check-msg', (em) => {
+            setAuthModalMode('login');
+            const u = document.getElementById('auth-username');
+            if (u) u.value = em;
+          });
+        }
+      }, 400);
+    });
+    document.getElementById('auth-email')?.addEventListener('blur', (ev) => {
+      if (authMode === 'signup') {
+        runEmailExistsCheck(ev.target.value, 'auth-email-check-msg', (em) => {
+          setAuthModalMode('login');
+          const u = document.getElementById('auth-username');
+          if (u) u.value = em;
+        });
+      }
+    });
+
+    document.getElementById('start-auth-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setFormError('start-auth-error', '');
+      const username = startAuthMode === 'signup' ? '' : (document.getElementById('start-username')?.value.trim() || '');
+      const password = document.getElementById('start-password')?.value || '';
+      const payload = startAuthMode === 'signup' ? {
+        username,
+        password,
+        fullName: document.getElementById('start-fullname')?.value.trim() || '',
+        email: document.getElementById('start-email')?.value.trim().toLowerCase() || '',
+        targetRole: document.getElementById('start-role')?.value.trim() || '',
+        location: document.getElementById('start-location')?.value.trim() || '',
+        skills: document.getElementById('start-skills')?.value.trim() || '',
+      } : { username, password };
+
+      if (startAuthMode === 'signup') {
+        if (payload.fullName.length < 2) return setFormError('start-auth-error', 'Full Name daalna zaroori hai.');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) return setFormError('start-auth-error', 'Valid Email address daalna zaroori hai.');
+        if (payload.targetRole.length < 2) return setFormError('start-auth-error', 'Target Job Role daalna zaroori hai.');
+        if (payload.location.length < 2) return setFormError('start-auth-error', 'Preferred City / Location daalna zaroori hai.');
+        if (payload.skills.length < 2) return setFormError('start-auth-error', 'Kam se kam 1 skill daalna zaroori hai.');
+        if (password.length < 6) return setFormError('start-auth-error', 'Password kam se kam 6 characters ka rakho.');
+        const alreadyExists = await runEmailExistsCheck(payload.email, 'start-email-check-msg', (em) => {
+          setStartAuthMode('login');
+          const u = document.getElementById('start-username');
+          if (u) u.value = em;
+        });
+        if (alreadyExists) {
+          return setFormError('start-auth-error', 'Is email se account pehle se register hai! Please Sign In karein.', {
+            label: 'Switch to Sign In ->',
+            onClick: () => {
+              setStartAuthMode('login');
+              const u = document.getElementById('start-username');
+              if (u) u.value = payload.email;
+            },
+          });
+        }
+      } else {
+        if (!username) return setFormError('start-auth-error', 'Username ya Email daalna zaroori hai.');
+        if (password.length < 6) return setFormError('start-auth-error', 'Password kam se kam 6 characters ka rakho.');
+      }
+
+      try {
+        await api(startAuthMode === 'signup' ? '/api/auth/signup/' : '/api/auth/login/', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        await onAuthSuccess(
+          startAuthMode === 'signup' ? 'Private account ready! Deep Search unlocked.' : 'Signed in & Deep Search unlocked!',
+          startAuthMode === 'signup',
+        );
+      } catch (err) {
+        if (err.extra?.alreadyRegistered) {
+          setFormError('start-auth-error', err.message, {
+            label: 'Sign In karein ->',
+            onClick: () => {
+              setStartAuthMode('login');
+              const u = document.getElementById('start-username');
+              if (u) u.value = payload.email;
+            },
+          });
+        } else if (err.extra?.notRegistered) {
+          setFormError('start-auth-error', err.message, {
+            label: 'Free Register karein ->',
+            onClick: () => {
+              setStartAuthMode('signup');
+              if (username.includes('@')) {
+                const em = document.getElementById('start-email');
+                if (em) em.value = username;
+              }
+            },
+          });
+        } else {
+          setFormError('start-auth-error', err.message);
+        }
+        toast(err.message, 'error');
+      }
+    });
+
     document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const username = document.getElementById('auth-username').value.trim();
-      const password = document.getElementById('auth-password').value;
-      const email = document.getElementById('auth-email').value.trim();
+      setFormError('auth-modal-error', '');
+      const username = authMode === 'signup' ? '' : (document.getElementById('auth-username')?.value.trim() || '');
+      const password = document.getElementById('auth-password')?.value || '';
+      const email = document.getElementById('auth-email')?.value.trim().toLowerCase() || '';
+      const payload = authMode === 'signup' ? {
+        username,
+        password,
+        email,
+        fullName: document.getElementById('auth-fullname')?.value.trim() || '',
+        targetRole: document.getElementById('auth-role')?.value.trim() || '',
+        location: document.getElementById('auth-location')?.value.trim() || '',
+        skills: document.getElementById('auth-skills')?.value.trim() || '',
+      } : { username, password };
+
+      if (authMode === 'signup') {
+        if (payload.fullName.length < 2) return setFormError('auth-modal-error', 'Full Name daalna zaroori hai.');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) return setFormError('auth-modal-error', 'Valid Email address daalna zaroori hai.');
+        if (payload.targetRole.length < 2) return setFormError('auth-modal-error', 'Target Role daalna zaroori hai.');
+        if (payload.location.length < 2) return setFormError('auth-modal-error', 'Preferred City daalna zaroori hai.');
+        if (payload.skills.length < 2) return setFormError('auth-modal-error', 'Kam se kam 1 skill daalna zaroori hai.');
+        if (password.length < 6) return setFormError('auth-modal-error', 'Password kam se kam 6 characters ka rakho.');
+        const alreadyExists = await runEmailExistsCheck(payload.email, 'auth-email-check-msg', (em) => {
+          setAuthModalMode('login');
+          const u = document.getElementById('auth-username');
+          if (u) u.value = em;
+        });
+        if (alreadyExists) {
+          return setFormError('auth-modal-error', 'Is email se account pehle se register hai! Please Sign In karein.', {
+            label: 'Switch to Sign In ->',
+            onClick: () => {
+              setAuthModalMode('login');
+              const u = document.getElementById('auth-username');
+              if (u) u.value = payload.email;
+            },
+          });
+        }
+      } else {
+        if (!username) return setFormError('auth-modal-error', 'Username ya Email daalna zaroori hai.');
+        if (password.length < 6) return setFormError('auth-modal-error', 'Password kam se kam 6 characters ka rakho.');
+      }
+
       try {
         await api(authMode === 'signup' ? '/api/auth/signup/' : '/api/auth/login/', {
           method: 'POST',
-          body: JSON.stringify({ username, password, email }),
+          body: JSON.stringify(payload),
         });
-        toast(authMode === 'signup' ? 'Account created & signed in!' : 'Signed in!', 'success');
-        document.getElementById('auth-modal')?.classList.add('hidden');
-        await Promise.all([refreshAuthStatus(), loadProfile(), loadTracker(false), loadChatHistory(), loadWhatsAppQueue()]);
+        await onAuthSuccess(
+          authMode === 'signup' ? 'Account created & signed in!' : 'Signed in!',
+          authMode === 'signup',
+        );
       } catch (err) {
+        if (err.extra?.alreadyRegistered) {
+          setFormError('auth-modal-error', err.message, {
+            label: 'Sign In karein ->',
+            onClick: () => {
+              setAuthModalMode('login');
+              const u = document.getElementById('auth-username');
+              if (u) u.value = payload.email;
+            },
+          });
+        } else if (err.extra?.notRegistered) {
+          setFormError('auth-modal-error', err.message, {
+            label: 'Free Register karein ->',
+            onClick: () => {
+              setAuthModalMode('signup');
+              if (username.includes('@')) {
+                const em = document.getElementById('auth-email');
+                if (em) em.value = username;
+              }
+            },
+          });
+        } else {
+          setFormError('auth-modal-error', err.message);
+        }
         toast(err.message, 'error');
       }
     });
     document.getElementById('btn-auth-logout')?.addEventListener('click', async () => {
       await api('/api/auth/logout/', { method: 'POST' });
-      toast('Logged out.', 'info');
+      state.pendingAuthAction = null;
+      state.emailAccount = { connected: false, provider: '', email: '' };
+      state.tracked = [];
+      state.counts = {};
+      state.messages = [];
       document.getElementById('auth-modal')?.classList.add('hidden');
-      await Promise.all([refreshAuthStatus(), loadProfile(), loadTracker(false), loadChatHistory(), loadWhatsAppQueue()]);
+      toast('Logged out — ab Guest Mode mein hain.', 'info');
+      await Promise.all([loadStatus(), refreshAuthStatus(), loadProfile(), loadTracker(false), loadWhatsAppQueue()]);
+      ensureUserChatSession(true);
+      await loadChatHistory();
+      await searchJobs(null, false, { deep: false });
     });
 
     document.getElementById('btn-wa-add-job').addEventListener('click', () => openAddModal());
@@ -3321,6 +4019,8 @@
     document.querySelectorAll('.quick-prompt').forEach((btn) => {
       btn.addEventListener('click', () => sendAssistantMessage(btn.dataset.prompt));
     });
+    document.getElementById('btn-new-chat')?.addEventListener('click', startNewChat);
+    document.getElementById('btn-drawer-new-chat')?.addEventListener('click', startNewChat);
     document.getElementById('btn-clear-chat').addEventListener('click', async () => {
       await api(`/api/assistant/chat/?sessionId=${encodeURIComponent(state.sessionId)}`, { method: 'DELETE' });
       state.messages = [];
@@ -3475,6 +4175,7 @@
   }
 
   async function openMatchModal(job, useAi = false) {
+    if (!requireAuth('ATS Resume Match & Cover Letter ke liye pehle Login karein.', () => openMatchModal(job, useAi))) return;
     state.currentMatchJob = job;
     const modal = document.getElementById('match-modal');
     if (!modal) return;
@@ -3501,6 +4202,7 @@
   }
 
   function startMockInterview(job) {
+    if (!requireAuth('AI Voice Mock Interview ke liye pehle Login karein.', () => startMockInterview(job))) return;
     voice.interviewJob = job;
     voice.interviewTurn = 0;
     startLiveVoice(true);
@@ -3510,6 +4212,7 @@
   }
 
   async function uploadResumePdf() {
+    if (!requireAuth('Resume PDF upload karne ke liye pehle Login karein.', () => uploadResumePdf())) return;
     const inp = document.getElementById('resume-pdf-input');
     const st = document.getElementById('resume-upload-status');
     const file = inp?.files?.[0];
@@ -3539,13 +4242,26 @@
   async function refreshAuthStatus() {
     try {
       const data = await api('/api/auth/me/');
-      state.auth = { authenticated: Boolean(data.authenticated), username: data.username || '' };
+      state.auth = {
+        authenticated: Boolean(data.authenticated),
+        isOwner: Boolean(data.isOwner),
+        username: data.username || '',
+        email: data.email || '',
+        googleOAuthConfigured: Boolean(data.googleOAuthConfigured),
+      };
+      if (data.emailAccount) state.emailAccount = data.emailAccount;
       const lbl = document.getElementById('sidebar-auth-label');
-      if (lbl) lbl.textContent = state.auth.authenticated ? `@${state.auth.username}` : 'Sign In / Account';
+      if (lbl) lbl.textContent = state.auth.authenticated ? `@${state.auth.username}` : 'Sign In / Register';
+      const hLbl = document.getElementById('header-auth-label');
+      if (hLbl) hLbl.textContent = state.auth.authenticated ? `@${state.auth.username}` : 'Login';
+      document.getElementById('guest-mode-banner')?.classList.toggle('hidden', state.auth.authenticated);
       document.getElementById('auth-logged-in-panel')?.classList.toggle('hidden', !state.auth.authenticated);
       document.getElementById('auth-form')?.classList.toggle('hidden', state.auth.authenticated);
+      document.getElementById('auth-google-modal-wrap')?.classList.toggle('hidden', state.auth.authenticated || !state.auth.googleOAuthConfigured);
       const disp = document.getElementById('auth-username-display');
       if (disp) disp.textContent = `@${state.auth.username}`;
+      renderIntegrations();
+      renderUserGmailPanel();
     } catch (_) {}
   }
 
@@ -3562,8 +4278,21 @@
 
   function handleIncomingShareParams() {
     const params = new URLSearchParams(window.location.search);
+    const gmailOk = params.get('gmail_connected');
+    const googleErr = params.get('google_error');
+    if (gmailOk) {
+      toast('Google & Gmail connected! Aapki alerts sync ho rahi hain.', 'success');
+    } else if (googleErr) {
+      const msg = googleErr === 'not_configured'
+        ? 'Google OAuth server par configured nahi hai — Free Register + Profile mein App Password use karein.'
+        : `Google connect error: ${googleErr}`;
+      toast(msg, 'warn');
+    }
     const sharedText = (params.get('share_text') || '').trim();
     const sharedUrl = (params.get('share_url') || '').trim();
+    if (gmailOk || googleErr) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
     if (!sharedText && !sharedUrl && !params.get('paste')) return;
     openAddModal({ apply_url: sharedUrl });
     const txt = [sharedText, sharedUrl].filter(Boolean).join('\n');
@@ -3580,8 +4309,22 @@
     initTheme();
     bindEvents();
     refreshIcons();
-    await Promise.all([loadStatus(), refreshAuthStatus(), loadProfile(), loadTracker(true)]);
-    await Promise.all([loadChatHistory(), loadWhatsAppQueue(), searchJobs()]);
+    await Promise.all([loadStatus(), refreshAuthStatus()]);
+    if (state.auth.authenticated) {
+      sessionStorage.removeItem('jd_guest_browse');
+      await Promise.all([loadProfile(), loadTracker(false)]);
+      const qEl = document.getElementById('search-query');
+      if (qEl && !qEl.value.trim() && state.profile?.targetRole) {
+        qEl.value = state.profile.targetRole;
+      }
+      await Promise.all([loadChatHistory(), loadWhatsAppQueue(), searchJobs(null, false, { deep: true })]);
+    } else {
+      if (sessionStorage.getItem('jd_guest_browse') !== '1') {
+        openStartAuthScreen('login');
+      }
+      await Promise.all([loadProfile(), loadChatHistory(), loadWhatsAppQueue(), searchJobs(null, false, { deep: false })]);
+      renderTracker();
+    }
     handleIncomingShareParams();
   }
 

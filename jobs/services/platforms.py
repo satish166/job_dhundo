@@ -704,6 +704,7 @@ def search_all_platforms(
     fresher: bool,
     profile: dict,
     selected_platforms: str | list[str] | None = None,
+    include_deep: bool = True,
 ) -> dict:
     q = (query or '').strip() or 'jobs'
     allowed = parse_selected_platforms(selected_platforms)
@@ -714,31 +715,37 @@ def search_all_platforms(
         ('Jobicy', lambda: _fetch_jobicy(q, profile)),
         ('Himalayas', lambda: _fetch_himalayas(q, profile)),
         ('RemoteOK', lambda: _fetch_remoteok(q, profile)),
-        ('Greenhouse ATS', lambda: _fetch_greenhouse_all(q, location, profile)),
-        ('Lever ATS (India)', lambda: _fetch_lever_all(q, location, profile)),
-        ('Ashby ATS', lambda: _fetch_ashby_all(q, location, profile)),
     ]
     sources: list[dict] = []
 
-    if settings.SERPAPI_API_KEY:
-        fetchers.append(('SerpApi Google Jobs', lambda: _fetch_serpapi_google_jobs(q, location, fresher, allowed, profile)))
-    else:
-        sources.append({'name': 'SerpApi Google Jobs', 'count': 0, 'status': 'optional_unconfigured'})
+    if include_deep:
+        fetchers.extend([
+            ('Greenhouse ATS', lambda: _fetch_greenhouse_all(q, location, profile)),
+            ('Lever ATS (India)', lambda: _fetch_lever_all(q, location, profile)),
+            ('Ashby ATS', lambda: _fetch_ashby_all(q, location, profile)),
+        ])
 
-    if settings.RAPIDAPI_JSEARCH_KEY:
-        fetchers.append(('JSearch', lambda: _fetch_jsearch(q, location, fresher, allowed, profile)))
-    else:
-        sources.append({'name': 'JSearch', 'count': 0, 'status': 'optional_unconfigured'})
+        if settings.SERPAPI_API_KEY:
+            fetchers.append(('SerpApi Google Jobs', lambda: _fetch_serpapi_google_jobs(q, location, fresher, allowed, profile)))
+        else:
+            sources.append({'name': 'SerpApi Google Jobs', 'count': 0, 'status': 'optional_unconfigured'})
 
-    if settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY:
-        fetchers.append(('Adzuna India', lambda: _fetch_adzuna(q, location, profile)))
-    else:
-        sources.append({'name': 'Adzuna India', 'count': 0, 'status': 'optional_unconfigured'})
+        if settings.RAPIDAPI_JSEARCH_KEY:
+            fetchers.append(('JSearch', lambda: _fetch_jsearch(q, location, fresher, allowed, profile)))
+        else:
+            sources.append({'name': 'JSearch', 'count': 0, 'status': 'optional_unconfigured'})
 
-    if settings.JOOBLE_API_KEY:
-        fetchers.append(('Jooble India', lambda: _fetch_jooble(q, location, profile)))
+        if settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY:
+            fetchers.append(('Adzuna India', lambda: _fetch_adzuna(q, location, profile)))
+        else:
+            sources.append({'name': 'Adzuna India', 'count': 0, 'status': 'optional_unconfigured'})
+
+        if settings.JOOBLE_API_KEY:
+            fetchers.append(('Jooble India', lambda: _fetch_jooble(q, location, profile)))
+        else:
+            sources.append({'name': 'Jooble India', 'count': 0, 'status': 'optional_unconfigured'})
     else:
-        sources.append({'name': 'Jooble India', 'count': 0, 'status': 'optional_unconfigured'})
+        sources.append({'name': 'Deep Search (Login Required)', 'count': 0, 'status': 'login_required'})
 
     combined: list[dict] = []
     seen: set[str] = set()
@@ -768,5 +775,6 @@ def search_all_platforms(
         'sources': sources,
         'launchers': launchers,
         'selectedPlatforms': allowed,
-        'liveKeysConfigured': bool(settings.SERPAPI_API_KEY or settings.RAPIDAPI_JSEARCH_KEY),
+        'deepMode': bool(include_deep),
+        'liveKeysConfigured': bool(include_deep and (settings.SERPAPI_API_KEY or settings.RAPIDAPI_JSEARCH_KEY)),
     }

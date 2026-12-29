@@ -1,27 +1,87 @@
 :root {
-  --jd-bg: #f4f6fb;
+  --jd-bg: #f6f7fb;
   --jd-surface: #ffffff;
-  --jd-surface-2: #f8fafc;
-  --jd-border: #e2e8f0;
+  --jd-surface-2: #f1f4fa;
+  --jd-border: #e2e6f0;
   --jd-text: #0f172a;
   --jd-muted: #64748b;
-  --jd-primary: #4f46e5;
-  --jd-primary-hover: #4338ca;
+  --jd-primary: #6366f1;
+  --jd-primary-mid: #8b5cf6;
+  --jd-primary-2: #06b6d4;
+  --jd-primary-hover: #4f46e5;
+  --jd-primary-glow: rgba(99, 102, 241, 0.42);
+  --jd-hero-bg: linear-gradient(155deg, #12152e 0%, #0b0f21 55%, #0c2238 100%);
+  --jd-hero-glow-1: rgba(99, 102, 241, 0.28);
+  --jd-hero-glow-2: rgba(6, 182, 212, 0.20);
   --jd-wa: #16a34a;
   --jd-wa-hover: #15803d;
 }
 
 html.dark {
-  --jd-bg: #0b1120;
-  --jd-surface: #111827;
-  --jd-surface-2: #172033;
-  --jd-border: #1f2937;
-  --jd-text: #f1f5f9;
+  color-scheme: dark;
+  --jd-bg: #050814;
+  --jd-surface: #0c1122;
+  --jd-surface-2: #121930;
+  --jd-border: rgba(148, 163, 184, 0.16);
+  --jd-text: #f3f5f9;
   --jd-muted: #94a3b8;
   --jd-primary: #6366f1;
+  --jd-primary-mid: #8b5cf6;
+  --jd-primary-2: #06b6d4;
   --jd-primary-hover: #818cf8;
+  --jd-primary-glow: rgba(99, 102, 241, 0.48);
+  --jd-hero-bg: linear-gradient(155deg, #0d1228 0%, #080d1d 55%, #0c233a 100%);
+  --jd-hero-glow-1: rgba(99, 102, 241, 0.26);
+  --jd-hero-glow-2: rgba(6, 182, 212, 0.22);
   --jd-wa: #22c55e;
   --jd-wa-hover: #16a34a;
+}
+
+/* Curated Luxury Color Palettes */
+html[data-palette="gold"] {
+  --jd-primary: #d97706;
+  --jd-primary-mid: #f59e0b;
+  --jd-primary-2: #ea580c;
+  --jd-primary-hover: #f59e0b;
+  --jd-primary-glow: rgba(217, 119, 6, 0.40);
+  --jd-hero-bg: linear-gradient(155deg, #1b140d 0%, #0f0d11 58%, #22150c 100%);
+  --jd-hero-glow-1: rgba(245, 158, 11, 0.20);
+  --jd-hero-glow-2: rgba(234, 88, 12, 0.16);
+}
+
+html[data-palette="rose"] {
+  --jd-primary: #e11d48;
+  --jd-primary-mid: #c026d3;
+  --jd-primary-2: #9333ea;
+  --jd-primary-hover: #f43f5e;
+  --jd-primary-glow: rgba(225, 29, 72, 0.38);
+  --jd-hero-bg: linear-gradient(155deg, #1e101c 0%, #0e0b14 58%, #241029 100%);
+  --jd-hero-glow-1: rgba(244, 63, 94, 0.20);
+  --jd-hero-glow-2: rgba(168, 85, 247, 0.18);
+}
+
+html[data-palette="ocean"] {
+  --jd-primary: #2563eb;
+  --jd-primary-mid: #0284c7;
+  --jd-primary-2: #06b6d4;
+  --jd-primary-hover: #3b82f6;
+  --jd-primary-glow: rgba(37, 99, 235, 0.40);
+  --jd-hero-bg: linear-gradient(155deg, #0b162b 0%, #090e19 58%, #0a1f36 100%);
+  --jd-hero-glow-1: rgba(59, 130, 246, 0.22);
+  --jd-hero-glow-2: rgba(14, 165, 233, 0.18);
+}
+
+/* Fix Chrome/Edge white autofill background in Dark Mode */
+html.dark input:-webkit-autofill,
+html.dark input:-webkit-autofill:hover,
+html.dark input:-webkit-autofill:focus,
+html.dark textarea:-webkit-autofill,
+html.dark select:-webkit-autofill {
+  -webkit-text-fill-color: #f3f5f9 !important;
+  -webkit-box-shadow: 0 0 0 1000px #151b2b inset !important;
+  box-shadow: 0 0 0 1000px #151b2b inset !important;
+  caret-color: #f3f5f9 !important;
+  transition: background-color 9999s ease-in-out 0s;
 }
 
 * {
@@ -74,7 +134,7 @@ code, pre, .font-mono {
 .jd-input:focus {
   outline: none;
   border-color: var(--jd-primary);
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
 }
 
 .jd-card {
@@ -85,8 +145,8 @@ code, pre, .font-mono {
 }
 
 .jd-card:hover {
-  border-color: rgba(79, 70, 229, 0.35);
-  box-shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.14);
+  border-color: rgba(99, 102, 241, 0.42);
+  box-shadow: 0 14px 34px -14px rgba(15, 23, 42, 0.35);
 }
 
 .jd-nav-btn {
@@ -108,9 +168,9 @@ code, pre, .font-mono {
 }
 
 .jd-nav-btn.active {
-  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  background: linear-gradient(135deg, var(--jd-primary) 0%, var(--jd-primary-2) 100%);
   color: #ffffff;
-  box-shadow: 0 6px 18px -6px rgba(79, 70, 229, 0.55);
+  box-shadow: 0 8px 22px -6px var(--jd-primary-glow);
 }
 
 .jd-mobile-nav-btn {
@@ -143,15 +203,15 @@ code, pre, .font-mono {
 }
 
 .jd-btn-primary {
-  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  background: linear-gradient(135deg, var(--jd-primary) 0%, var(--jd-primary-2) 100%);
   color: #ffffff;
   font-weight: 600;
   transition: transform 0.12s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 }
 
 .jd-btn-primary:hover {
-  opacity: 0.95;
-  box-shadow: 0 6px 16px -6px rgba(79, 70, 229, 0.6);
+  opacity: 0.96;
+  box-shadow: 0 8px 22px -6px var(--jd-primary-glow);
 }
 
 .jd-btn-primary:active {
@@ -514,3 +574,179 @@ html.dark .jd-pop-row.active {
     max-width: 100%;
   }
 }
+
+.jd-start-overlay {
+  background:
+    radial-gradient(circle at 18% 15%, var(--jd-hero-glow-1), transparent 44%),
+    radial-gradient(circle at 82% 82%, var(--jd-hero-glow-2), transparent 46%),
+    linear-gradient(155deg, #eef1f9 0%, #f8f9fd 50%, #f2f0fb 100%);
+}
+
+html.dark .jd-start-overlay {
+  background:
+    radial-gradient(circle at 18% 16%, var(--jd-hero-glow-1), transparent 42%),
+    radial-gradient(circle at 82% 84%, var(--jd-hero-glow-2), transparent 45%),
+    linear-gradient(160deg, #06070c 0%, #090c14 55%, #0b0d17 100%);
+}
+
+.jd-modal-backdrop {
+  background: rgba(5, 7, 13, 0.78);
+  backdrop-filter: blur(12px);
+}
+
+.jd-auth-grid-bg {
+  background-image: radial-gradient(rgba(100, 116, 139, 0.12) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+
+html.dark .jd-auth-grid-bg {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+
+@keyframes jdFloatSlow {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-14px) scale(1.03); }
+}
+
+.jd-aurora-blob {
+  position: fixed;
+  border-radius: 9999px;
+  filter: blur(85px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.55;
+  animation: jdFloatSlow 10s ease-in-out infinite;
+}
+
+.jd-auth-glass-card {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 25px 60px -18px rgba(15, 23, 42, 0.14);
+}
+
+html.dark .jd-auth-glass-card {
+  background: rgba(14, 18, 29, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow:
+    0 32px 80px -22px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.jd-showcase-card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #f8fafc;
+  box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.55);
+}
+
+.jd-auth-hero-pane {
+  background: var(--jd-hero-bg);
+  color: #f8fafc;
+}
+
+.jd-auth-tab {
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--jd-muted);
+  transition: all 0.18s ease;
+}
+
+.jd-auth-tab:hover {
+  color: var(--jd-text);
+}
+
+.jd-auth-tab.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--jd-primary) 0%, var(--jd-primary-mid) 52%, var(--jd-primary-2) 100%);
+  box-shadow: 0 8px 20px -6px var(--jd-primary-glow);
+}
+
+.jd-btn-luxe {
+  background: linear-gradient(135deg, var(--jd-primary) 0%, var(--jd-primary-mid) 50%, var(--jd-primary-2) 100%);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow:
+    0 12px 28px -10px var(--jd-primary-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  transition: transform 0.15s ease, filter 0.16s ease, box-shadow 0.18s ease;
+}
+
+.jd-btn-luxe:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 16px 32px -10px var(--jd-primary-glow);
+}
+
+.jd-btn-luxe:active {
+  transform: translateY(0);
+}
+
+.jd-auth-input {
+  background-color: var(--jd-surface-2);
+  border: 1px solid var(--jd-border);
+  color: var(--jd-text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.jd-auth-input:focus {
+  outline: none;
+  background-color: var(--jd-surface);
+  border-color: var(--jd-primary);
+  box-shadow: 0 0 0 3px var(--jd-primary-glow);
+}
+
+.jd-role-chip {
+  padding: 0.3rem 0.65rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  border: 1px solid var(--jd-border);
+  background: var(--jd-surface-2);
+  color: var(--jd-muted);
+  transition: all 0.15s ease;
+}
+
+.jd-role-chip:hover {
+  border-color: var(--jd-primary);
+  color: var(--jd-text);
+}
+
+.jd-role-chip.active {
+  background: linear-gradient(135deg, var(--jd-primary), var(--jd-primary-2));
+  border-color: transparent;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.jd-auth-gradient-text {
+  background: linear-gradient(95deg, #c4b5fd 0%, #f5d0fe 55%, #fde68a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.jd-swatch-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.jd-swatch-btn:hover {
+  transform: scale(1.12);
+}
+
+.jd-swatch-btn.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--jd-primary);
+}
+
+
+
+

@@ -29,7 +29,7 @@ def _bootstrap_vercel_db() -> None:
                     row = cur.fetchone()
                     needs_url_migration = bool(row and row[0] == 'character varying')
             connection.close()
-            if 'jobs_trackedjob' in existing and 'jobs_searchcache' in existing and not needs_url_migration:
+            if 'jobs_trackedjob' in existing and 'jobs_searchcache' in existing and 'jobs_useremailaccount' in existing and not needs_url_migration:
                 return
             unpooled = os.getenv('DATABASE_URL_UNPOOLED', '').strip()
             env = {**os.environ, 'DATABASE_URL': unpooled} if unpooled else dict(os.environ)

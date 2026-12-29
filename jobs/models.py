@@ -205,3 +205,52 @@ class SearchCache(models.Model):
 
     def __str__(self) -> str:
         return f'{self.query} ({self.location})'
+
+
+class UserEmailAccount(models.Model):
+    PROVIDER_CHOICES = [
+        ('google_oauth', 'Google OAuth'),
+        ('app_password', 'Gmail App Password (IMAP/SMTP)'),
+    ]
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='email_account',
+    )
+    provider = models.CharField(max_length=24, choices=PROVIDER_CHOICES, default='google_oauth')
+    email = models.EmailField(max_length=200, blank=True, default='')
+    access_token_enc = models.TextField(blank=True, default='')
+    refresh_token_enc = models.TextField(blank=True, default='')
+    app_password_enc = models.TextField(blank=True, default='')
+    token_expires_at = models.DateTimeField(null=True, blank=True)
+    scopes = models.TextField(blank=True, default='')
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    last_sync_count = models.IntegerField(default=0)
+    last_error = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'User Email Account'
+        verbose_name_plural = 'User Email Accounts'
+
+    def __str__(self) -> str:
+        return f'{self.user.username} ({self.provider}: {self.email})'
+
+    def to_status_dict(self) -> dict:
+        connected = bool(self.email and (self.refresh_token_enc or self.access_token_enc or self.app_password_enc))
+        can_send = bool(connected and (
+            self.provider == 'app_password'
+            or 'gmail.send' in (self.scopes or '')
+        ))
+        return {
+            'connected': connected,
+            'provider': self.provider if connected else '',
+            'email': self.email if connected else '',
+            'canReadJobs': connected,
+            'canSendEmail': can_send,
+            'lastSyncedAt': self.last_synced_at.isoformat() if self.last_synced_at else None,
+            'lastSyncCount': self.last_sync_count,
+            'lastError': self.last_error or '',
+        }

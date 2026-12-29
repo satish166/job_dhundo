@@ -187,3 +187,9 @@ ADZUNA_APP_KEY = os.getenv('ADZUNA_APP_KEY', '').strip()
 RAPIDAPI_JSEARCH_KEY = os.getenv('RAPIDAPI_JSEARCH_KEY', '').strip()
 SERPAPI_API_KEY = os.getenv('SERPAPI_API_KEY', '').strip()
 JOOBLE_API_KEY = os.getenv('JOOBLE_API_KEY', '').strip()
+
+# Multi-user isolation & per-user Gmail OAuth settings
+OWNER_USERNAME = os.getenv('OWNER_USERNAME', 'satish166').strip().lower()
+GOOGLE_OAUTH_CLIENT_ID = os.getenv('GOOGLE_OAUTH_CLIENT_ID', '').strip()
+GOOGLE_OAUTH_CLIENT_SECRET = os.getenv('GOOGLE_OAUTH_CLIENT_SECRET', '').strip()
+GOOGLE_OAUTH_REDIRECT_URI = os.getenv('GOOGLE_OAUTH_REDIRECT_URI', '').strip()

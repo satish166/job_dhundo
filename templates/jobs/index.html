@@ -15,7 +15,7 @@
     tailwind.config = { darkMode: 'class' };
   </script>
   <script src="https://unpkg.com/lucide@0.511.0/dist/umd/lucide.min.js"></script>
-  <link rel="stylesheet" href="{% static 'css/app.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261224d" />
 </head>
 <body class="min-h-screen antialiased">
   <div class="flex min-h-screen">
@@ -94,7 +94,11 @@
             <p id="topbar-subtitle" class="text-[10px] sm:text-xs jd-muted truncate">Fetch live openings &amp; apply in 1 click</p>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+          <button id="btn-header-auth" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold border hover:border-indigo-400 transition max-w-[92px] sm:max-w-[140px]" style="border-color: var(--jd-border)">
+            <i data-lucide="user-check" class="w-3.5 h-3.5 shrink-0 text-indigo-500"></i>
+            <span id="header-auth-label" class="truncate">Login</span>
+          </button>
           <button id="btn-open-add-top" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
             Add / Paste Job
@@ -115,6 +119,24 @@
       <main class="flex-1 px-2.5 py-3.5 sm:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto min-w-0">
         <!-- TAB 1: DISCOVER -->
         <section id="tab-discover" class="space-y-4 sm:space-y-6 jd-fade-in">
+          <!-- Guest Mode Banner (hidden when signed in) -->
+          <div id="guest-mode-banner" class="hidden jd-card p-3 sm:p-4 border border-amber-400/50 bg-amber-50/70 dark:bg-amber-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div class="text-xs sm:text-sm min-w-0">
+              <div class="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                <i data-lucide="shield-alert" class="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400"></i>
+                <span>Guest Mode — Default Public Jobs</span>
+              </div>
+              <p class="text-[11px] sm:text-xs jd-muted mt-0.5">Deep Search (18+ boards), apna Gmail job sync, aur Apply / Save unlock karne ke liye apna free account banao ya Login karo.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button type="button" id="btn-banner-login" class="jd-btn-primary text-xs px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
+                <i data-lucide="log-in" class="w-3.5 h-3.5"></i> Login / Register
+              </button>
+              <button type="button" id="btn-banner-start" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+                Start Page
+              </button>
+            </div>
+          </div>
           <!-- Search Hero -->
           <div class="jd-card p-3.5 sm:p-6 relative overflow-hidden">
             <div class="absolute -top-20 -right-20 w-56 h-56 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
@@ -135,7 +157,7 @@
               </div>
 
               <form id="search-form" class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-                <div class="md:col-span-5 relative">
+                <div class="md:col-span-4 relative">
                   <i data-lucide="search" class="w-4 h-4 jd-muted absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                   <input id="search-query" type="text" value="" placeholder="Koi bhi job search karo (e.g. Python, HR, Sales, Accountant, Design...)" class="jd-input w-full rounded-xl pl-10 pr-3 py-2.5 text-sm" />
                 </div>
@@ -147,10 +169,16 @@
                   <input id="search-fresher" type="checkbox" class="accent-indigo-600 w-4 h-4" />
                   Fresher / Intern
                 </label>
-                <button type="submit" id="btn-search-submit" class="md:col-span-2 jd-btn-primary rounded-xl px-4 py-2.5 text-sm flex items-center justify-center gap-2">
-                  <i data-lucide="search" class="w-4 h-4"></i>
-                  <span>Search Jobs</span>
-                </button>
+                <div class="md:col-span-3 flex items-stretch gap-1.5 min-w-0">
+                  <button type="submit" id="btn-search-submit" class="flex-1 min-w-0 jd-btn-primary rounded-xl px-3 py-2.5 text-xs sm:text-sm flex items-center justify-center gap-1.5">
+                    <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
+                    <span>Search</span>
+                  </button>
+                  <button type="button" id="btn-deep-search" title="Deep Search (All 18+ Boards, Personalized Match &amp; Your Gmail Alerts — Login Required)" class="shrink-0 rounded-xl px-3 py-2.5 text-xs font-bold border border-indigo-400/60 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition flex items-center justify-center gap-1">
+                    <i data-lucide="radar" class="w-3.5 h-3.5"></i>
+                    <span>Deep</span>
+                  </button>
+                </div>
               </form>
 
               <!-- Quick Presets (Any Role / Industry) -->
@@ -353,7 +381,11 @@
                   <div id="assistant-mode-badge" class="text-[11px] jd-muted truncate">Ready · Job search, Best-job apply &amp; Batch WhatsApp scan</div>
                 </div>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button id="btn-new-chat" type="button" title="Start a fresh new chat" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                  <span class="hidden sm:inline">New Chat</span>
+                </button>
                 <button id="btn-live-talk-tab" type="button" title="Start hands-free live voice mode" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm">
                   <i data-lucide="audio-lines" class="w-3.5 h-3.5"></i>
                   <span class="hidden sm:inline">Live Talk</span>
@@ -490,6 +522,16 @@
 
               <div class="jd-card p-5 space-y-3">
                 <h3 class="font-bold text-sm flex items-center gap-2">
+                  <i data-lucide="mail-check" class="w-4 h-4 text-emerald-500"></i>
+                  My Gmail Access (Private Alerts &amp; Direct Send)
+                </h3>
+                <div id="user-gmail-panel" class="space-y-3 text-xs">
+                  <p class="jd-muted">Loading Gmail connection...</p>
+                </div>
+              </div>
+
+              <div id="integrations-card" class="hidden jd-card p-5 space-y-3">
+                <h3 class="font-bold text-sm flex items-center gap-2">
                   <i data-lucide="plug-zap" class="w-4 h-4 text-indigo-500"></i>
                   Connected Integrations
                 </h3>
@@ -539,6 +581,9 @@
         </div>
       </div>
       <div class="flex items-center gap-1 shrink-0">
+        <button id="btn-drawer-new-chat" type="button" title="New chat" aria-label="New chat" class="p-1.5 rounded-xl border jd-muted hover:text-indigo-400 transition" style="border-color: var(--jd-border)">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        </button>
         <button id="btn-drawer-speaker" type="button" title="Toggle Speaker ON/OFF" aria-label="Toggle speaker" class="p-1.5 rounded-xl border jd-muted hover:text-indigo-500 transition" style="border-color: var(--jd-border)">
           <i data-lucide="volume-x" class="w-3.5 h-3.5"></i>
         </button>
@@ -785,47 +830,305 @@
     </div>
   </div>
 
-  <!-- Optional Multi-User Auth Modal -->
-  <div id="auth-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm p-4 flex items-center justify-center">
-    <div class="jd-surface border rounded-2xl w-full max-w-sm p-5 sm:p-6 space-y-4 shadow-2xl">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-extrabold">Account (Multi-User Mode)</h3>
-          <p class="text-[11px] jd-muted">Login karne par aapka private Tracker, Profile &amp; Chat alag save hota hai.</p>
+  <!-- Symmetric Split-Card Auth Screen (Curated Palettes + Light/Dark + Holographic Preview) -->
+  <div id="start-auth-screen" class="hidden fixed inset-0 z-[65] jd-start-overlay jd-auth-grid-bg p-3 sm:p-6 overflow-y-auto flex items-start lg:items-center justify-center">
+    <div class="jd-auth-glass-card rounded-3xl w-full max-w-5xl overflow-hidden my-auto grid grid-cols-1 lg:grid-cols-12 relative z-10">
+      <!-- Left Showcase Column -->
+      <div class="lg:col-span-5 jd-auth-hero-pane p-5 sm:p-7 flex flex-col justify-between gap-5 relative overflow-hidden">
+        <div class="relative space-y-5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="inline-flex items-center gap-2.5">
+              <div class="w-10 h-10 rounded-xl jd-btn-luxe flex items-center justify-center text-white font-black text-base shrink-0">JD</div>
+              <div>
+                <div class="text-sm font-extrabold tracking-tight text-white">Job Dhundo</div>
+                <div class="text-[10px] font-semibold uppercase tracking-widest text-slate-300/80">AI Career Suite</div>
+              </div>
+            </div>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-white/10 text-slate-100 border border-white/15">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 jd-pulse-dot"></span>
+              Private Vault
+            </span>
+          </div>
+
+          <div class="space-y-2">
+            <h1 class="text-2xl sm:text-3xl font-extrabold leading-tight tracking-tight text-white">
+              Smart Jobs.<br />
+              <span class="jd-auth-gradient-text">Instant Apply.</span> Zero Noise.
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-300/85 leading-relaxed">
+              Aapki skills ke hisab se 18+ boards par Deep Search, sirf aapke Gmail job alerts, aur 1-click recruiter apply.
+            </p>
+          </div>
+
+          <!-- Interactive Job Preview Card -->
+          <div class="hidden sm:block jd-showcase-card rounded-2xl p-4 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl jd-btn-luxe flex items-center justify-center text-white font-black text-xs shrink-0">TN</div>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-slate-300/80 truncate">TechNova AI · From Gmail</div>
+                  <div class="text-sm font-bold text-white truncate">Python &amp; AI Engineer</div>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 shrink-0">96% Match</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 text-[10px] text-slate-200/90">
+              <span class="px-2 py-0.5 rounded-md bg-white/10">Remote / Bengaluru</span>
+              <span class="px-2 py-0.5 rounded-md bg-white/10">📩 hr@technova.ai</span>
+              <span class="px-2 py-0.5 rounded-md bg-white/10">💬 +91 WhatsApp</span>
+            </div>
+            <div class="flex items-center gap-2 pt-2 border-t border-white/10 text-[10px] font-bold">
+              <span class="px-2.5 py-1 rounded-lg jd-btn-luxe">Apply Now ↗</span>
+              <span class="px-2.5 py-1 rounded-lg bg-white/10 text-slate-200">✉ 1-Click Mail</span>
+            </div>
+          </div>
         </div>
-        <button id="btn-close-auth" type="button" class="p-1.5 rounded-lg jd-muted hover:text-rose-500">
+
+        <div class="relative pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300/85">
+          <span class="inline-flex items-center gap-1.5"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-slate-200"></i> Per-User Isolated</span>
+          <span class="inline-flex items-center gap-1.5"><i data-lucide="radar" class="w-3.5 h-3.5 text-slate-200"></i> 18+ Live Boards</span>
+        </div>
+      </div>
+
+      <!-- Right Auth Form Panel -->
+      <div class="lg:col-span-7 p-5 sm:p-8 flex flex-col justify-between gap-4">
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 id="start-heading" class="text-xl sm:text-2xl font-extrabold tracking-tight">Welcome Back 👋</h2>
+              <p id="start-subheading" class="text-xs jd-muted">Apne private account mein Sign In karo ya Free Register se start karo.</p>
+            </div>
+            <!-- Theme Swatches + Light/Dark + Close -->
+            <div class="flex items-center gap-2 shrink-0">
+              <div class="flex items-center gap-1.5 px-2 py-1.5 rounded-xl border jd-surface-2" style="border-color: var(--jd-border)" title="Color Theme">
+                <button type="button" data-set-palette="indigo" aria-label="Royal Indigo Theme" class="jd-swatch-btn active" style="background: linear-gradient(135deg, #6366f1, #06b6d4)"></button>
+                <button type="button" data-set-palette="ocean" aria-label="Ocean Blue Theme" class="jd-swatch-btn" style="background: linear-gradient(135deg, #2563eb, #0284c7)"></button>
+                <button type="button" data-set-palette="rose" aria-label="Velvet Rose Theme" class="jd-swatch-btn" style="background: linear-gradient(135deg, #e11d48, #9333ea)"></button>
+                <button type="button" data-set-palette="gold" aria-label="Champagne Gold Theme" class="jd-swatch-btn" style="background: linear-gradient(135deg, #d97706, #ea580c)"></button>
+              </div>
+              <button id="btn-start-theme-toggle" type="button" title="Switch Light / Dark Mode" class="p-2 rounded-xl border jd-surface-2 hover:border-indigo-400 transition" style="border-color: var(--jd-border)">
+                <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+                <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+              </button>
+              <button id="btn-start-close-x" type="button" title="Explore Default Jobs" class="p-2 rounded-xl border jd-surface-2 jd-muted hover:text-rose-500 transition" style="border-color: var(--jd-border)">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <div id="start-google-wrap">
+            <a id="btn-start-google" href="/api/auth/google/start/?intent=login"
+              class="w-full py-2.5 px-4 rounded-xl border font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 hover:border-indigo-400 transition jd-surface-2"
+              style="border-color: var(--jd-border)">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.7-2.6C16.9 3.3 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-2H12z"/></svg>
+              <span>Continue with Google &amp; Connect Gmail</span>
+            </a>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl jd-surface-2 border" style="border-color: var(--jd-border)">
+            <button type="button" id="start-mode-login" class="jd-auth-tab active">Sign In</button>
+            <button type="button" id="start-mode-signup" class="jd-auth-tab">Free Register</button>
+          </div>
+
+          <form id="start-auth-form" class="space-y-3">
+            <div id="start-signup-fields" class="hidden space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Full Name <span class="text-rose-400">*</span></label>
+                  <div class="relative">
+                    <i data-lucide="user" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input id="start-fullname" type="text" minlength="2" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2.5 text-sm" placeholder="Rahul Verma" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Email <span class="text-rose-400">*</span></label>
+                  <div class="relative">
+                    <i data-lucide="mail" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input id="start-email" type="email" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2.5 text-sm" placeholder="rahul@gmail.com" />
+                  </div>
+                  <div id="start-email-check-msg" class="hidden text-[11px] font-semibold mt-1"></div>
+                </div>
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <label class="text-[11px] font-bold jd-muted uppercase">Target Role &amp; City <span class="text-rose-400">*</span></label>
+                  <span class="text-[10px] jd-muted">Tap chip to auto-fill</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5 mb-2">
+                  <button type="button" class="jd-role-chip" data-role-preset="Python Backend Developer" data-skills-preset="Python, Django, FastAPI, SQL, Git">Python Dev</button>
+                  <button type="button" class="jd-role-chip" data-role-preset="React Frontend Developer" data-skills-preset="React, JavaScript, TypeScript, Tailwind CSS">React / UI</button>
+                  <button type="button" class="jd-role-chip" data-role-preset="Data Analyst" data-skills-preset="Python, SQL, Excel, Power BI, Statistics">Data Analyst</button>
+                  <button type="button" class="jd-role-chip" data-role-preset="AI / ML Engineer" data-skills-preset="Python, LLMs, PyTorch, LangChain, RAG">AI / ML</button>
+                  <button type="button" class="jd-role-chip" data-role-preset="HR / Sales Associate" data-skills-preset="Recruitment, Communication, CRM, Excel">HR / Sales</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div class="relative">
+                    <i data-lucide="briefcase" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input id="start-role" type="text" minlength="2" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2.5 text-sm" placeholder="Target Role *" />
+                  </div>
+                  <div class="relative">
+                    <i data-lucide="map-pin" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input id="start-location" type="text" value="India" minlength="2" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2.5 text-sm" placeholder="City / Remote *" />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Key Skills <span class="text-rose-400">*</span></label>
+                <div class="relative">
+                  <i data-lucide="sparkles" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input id="start-skills" type="text" minlength="2" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2.5 text-sm" placeholder="Python, SQL, React, Excel..." />
+                </div>
+              </div>
+            </div>
+
+            <div id="start-username-wrap">
+              <label class="block text-[11px] font-bold jd-muted uppercase mb-1" id="start-username-label">Username or Email <span class="text-rose-400">*</span></label>
+              <div class="relative">
+                <i data-lucide="at-sign" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="start-username" type="text" required minlength="3" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2.5 text-sm" placeholder="username ya email" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Password <span class="text-rose-400">*</span></label>
+              <div class="relative">
+                <i data-lucide="lock" class="w-4 h-4 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="start-password" type="password" required minlength="6" class="jd-auth-input w-full rounded-xl pl-9 pr-10 py-2.5 text-sm" placeholder="Min 6 characters" />
+                <button type="button" data-toggle-pw="start-password" aria-label="Show password" class="p-1.5 jd-muted hover:text-indigo-400 absolute right-2 top-1/2 -translate-y-1/2">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div id="start-auth-error" class="hidden p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-xs font-semibold text-rose-400 space-y-1.5"></div>
+
+            <button id="btn-start-submit" type="submit" class="w-full jd-btn-luxe rounded-xl py-3 text-sm flex items-center justify-center gap-2">
+              <i data-lucide="log-in" class="w-4 h-4"></i> <span>Sign In &amp; Unlock Deep Search</span>
+            </button>
+          </form>
+        </div>
+
+        <div class="p-3.5 rounded-2xl jd-surface-2 border space-y-2 text-center" style="border-color: var(--jd-border)">
+          <button id="btn-explore-guest" type="button" class="w-full py-2.5 px-3 rounded-xl jd-surface border text-xs sm:text-sm font-bold hover:border-indigo-400 transition flex items-center justify-center gap-2" style="border-color: var(--jd-border)">
+            <i data-lucide="compass" class="w-4 h-4 text-emerald-500"></i>
+            <span>👀 Explore Default Jobs (Guest)</span>
+          </button>
+          <p class="text-[11px] jd-muted leading-relaxed">
+            Default public jobs bina login dekho. <strong>Deep Search</strong>, <strong>Your Gmail Alerts</strong> &amp; <strong>Apply</strong> karne ke liye Login zaroori hai.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multi-User Auth Modal -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-[75] jd-modal-backdrop p-3 sm:p-4 overflow-y-auto flex items-start sm:items-center justify-center">
+    <div class="jd-auth-glass-card rounded-3xl w-full max-w-md overflow-hidden my-auto">
+      <div class="jd-auth-hero-pane p-4 sm:p-5 flex items-start justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-400 flex items-center justify-center text-white font-black text-sm shrink-0">JD</div>
+          <div class="min-w-0">
+            <h3 class="text-base font-extrabold text-white truncate">Private Workspace</h3>
+            <p class="text-[11px] text-indigo-200/85">Deep Search, Your Gmail Alerts &amp; 1-Click Apply</p>
+          </div>
+        </div>
+        <button id="btn-close-auth" type="button" class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition shrink-0">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
-      <div id="auth-logged-in-panel" class="hidden space-y-3 text-center">
-        <div class="text-sm font-bold">Signed in as <span id="auth-username-display" class="text-indigo-500"></span></div>
-        <button id="btn-auth-logout" type="button" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition">Logout</button>
+
+      <div class="p-4 sm:p-6 space-y-3.5">
+        <div id="auth-reason-banner" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-400/50 text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-start gap-2"></div>
+        <div id="auth-logged-in-panel" class="hidden space-y-3 text-center">
+          <div class="p-3 rounded-2xl jd-surface-2 border text-sm font-bold" style="border-color: var(--jd-border)">
+            Signed in as <span id="auth-username-display" class="text-indigo-500 dark:text-indigo-400"></span>
+          </div>
+          <button id="btn-auth-logout" type="button" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition">Logout</button>
+        </div>
+        <div id="auth-google-modal-wrap">
+          <a id="btn-auth-google" href="/api/auth/google/start/?intent=login"
+            class="w-full py-2.5 px-3 rounded-2xl border text-xs font-bold flex items-center justify-center gap-2 hover:border-indigo-400 transition jd-surface-2"
+            style="border-color: var(--jd-border)">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.7-2.6C16.9 3.3 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-2H12z"/></svg>
+            <span>Continue with Google &amp; Connect Gmail</span>
+          </a>
+        </div>
+        <form id="auth-form" class="space-y-3">
+          <div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl jd-surface-2 border" style="border-color: var(--jd-border)">
+            <button type="button" id="auth-mode-login" class="jd-auth-tab active">Sign In</button>
+            <button type="button" id="auth-mode-signup" class="jd-auth-tab">Create Account</button>
+          </div>
+          <div id="auth-signup-extra" class="hidden space-y-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Full Name <span class="text-rose-400">*</span></label>
+                <div class="relative">
+                  <i data-lucide="user" class="w-3.5 h-3.5 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input id="auth-fullname" type="text" minlength="2" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2 text-sm" placeholder="Rahul Verma" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Target Role <span class="text-rose-400">*</span></label>
+                <div class="relative">
+                  <i data-lucide="briefcase" class="w-3.5 h-3.5 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input id="auth-role" type="text" minlength="2" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2 text-sm" placeholder="Python / React" />
+                </div>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Preferred City <span class="text-rose-400">*</span></label>
+                <div class="relative">
+                  <i data-lucide="map-pin" class="w-3.5 h-3.5 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input id="auth-location" type="text" value="India" minlength="2" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2 text-sm" placeholder="India / Remote" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Skills <span class="text-rose-400">*</span></label>
+                <div class="relative">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input id="auth-skills" type="text" minlength="2" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2 text-sm" placeholder="Python, SQL, React" />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="auth-username-wrap">
+            <label class="block text-[11px] font-bold jd-muted uppercase mb-1" id="auth-username-label">Username or Email <span class="text-rose-400">*</span></label>
+            <div class="relative">
+              <i data-lucide="at-sign" class="w-3.5 h-3.5 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="auth-username" type="text" required minlength="3" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2 text-sm" placeholder="username ya email" />
+            </div>
+          </div>
+          <div id="auth-email-wrap" class="hidden">
+            <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Email (for alerts &amp; profile) <span class="text-rose-400">*</span></label>
+            <div class="relative">
+              <i data-lucide="mail" class="w-3.5 h-3.5 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="auth-email" type="email" class="jd-auth-input w-full rounded-xl pl-9 pr-3 py-2 text-sm" placeholder="you@gmail.com" />
+            </div>
+            <div id="auth-email-check-msg" class="hidden text-[11px] font-semibold mt-1"></div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold jd-muted uppercase mb-1">Password <span class="text-rose-400">*</span></label>
+            <div class="relative">
+              <i data-lucide="lock" class="w-3.5 h-3.5 jd-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="auth-password" type="password" required minlength="6" class="jd-auth-input w-full rounded-xl pl-9 pr-10 py-2 text-sm" placeholder="Min 6 characters" />
+              <button type="button" data-toggle-pw="auth-password" aria-label="Show password" class="p-1.5 jd-muted hover:text-indigo-500 absolute right-2 top-1/2 -translate-y-1/2">
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          <div id="auth-modal-error" class="hidden p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-xs font-semibold text-rose-400 space-y-1.5"></div>
+          <button id="btn-auth-submit" type="submit" class="w-full jd-btn-luxe rounded-2xl py-2.5 text-xs">Sign In</button>
+        </form>
       </div>
-      <form id="auth-form" class="space-y-3">
-        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl jd-surface-2 border" style="border-color: var(--jd-border)">
-          <button type="button" id="auth-mode-login" class="py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white">Sign In</button>
-          <button type="button" id="auth-mode-signup" class="py-1.5 rounded-lg text-xs font-bold jd-muted">Create Account</button>
-        </div>
-        <div>
-          <label class="block text-xs font-semibold mb-1">Username</label>
-          <input id="auth-username" type="text" required minlength="3" class="jd-input w-full rounded-xl px-3 py-2 text-sm" placeholder="e.g. satish_dev" />
-        </div>
-        <div id="auth-email-wrap" class="hidden">
-          <label class="block text-xs font-semibold mb-1">Email (optional)</label>
-          <input id="auth-email" type="email" class="jd-input w-full rounded-xl px-3 py-2 text-sm" placeholder="you@example.com" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold mb-1">Password</label>
-          <input id="auth-password" type="password" required minlength="6" class="jd-input w-full rounded-xl px-3 py-2 text-sm" placeholder="Min 6 characters" />
-        </div>
-        <button id="btn-auth-submit" type="submit" class="w-full jd-btn-primary rounded-xl py-2.5 text-xs">Sign In</button>
-      </form>
     </div>
   </div>
 
   <!-- Toast Stack -->
-  <div id="toast-stack" class="fixed top-20 left-4 right-4 sm:left-auto sm:right-4 z-[60] space-y-2 sm:max-w-sm pointer-events-none"></div>
+  <div id="toast-stack" class="fixed top-20 left-4 right-4 sm:left-auto sm:right-4 z-[90] space-y-2 sm:max-w-sm pointer-events-none"></div>
 
-  <script src="{% static 'js/app.js' %}"></script>
+  <script src="{% static 'js/app.js' %}?v=20261224e"></script>
 </body>
 </html>

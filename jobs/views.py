@@ -7,18 +7,32 @@ import io
 import json
 import os
 import re
+import secrets
 from datetime import datetime, timedelta
 from urllib.parse import unquote
 
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
-from .models import ChatMessage, SearchCache, TrackedJob, UserProfile
+from django.db import models as dj_models
+from django.db.models import Q
+from .models import ChatMessage, SearchCache, TrackedJob, UserEmailAccount, UserProfile
+from .services.user_gmail import (
+    build_google_auth_url,
+    build_google_redirect_uri,
+    exchange_google_code,
+    fetch_google_userinfo,
+    is_google_oauth_configured,
+    save_google_oauth_account,
+    send_via_user_gmail,
+    sync_user_gmail_jobs,
+    test_and_save_app_password,
+)
 from .services.n8n_client import (
     get_integration_status,
     is_n8n_configured,
@@ -66,18 +80,18 @@ def _own_emails_set(profile_dict: dict | None = None, owner=None) -> set[str]:
     for cand in (
         (profile_dict or {}).get('email'),
         getattr(owner, 'email', '') if owner is not None else '',
-        os.getenv('DEFAULT_PROFILE_EMAIL', ''),
     ):
         s = str(cand or '').strip().lower()
         if '@' in s:
             own.add(s)
-    try:
-        for db_em in UserProfile.objects.exclude(email='').values_list('email', flat=True):
-            s = str(db_em or '').strip().lower()
-            if '@' in s:
-                own.add(s)
-    except Exception:
-        pass
+    if _is_owner_account(owner):
+        env_em = os.getenv('DEFAULT_PROFILE_EMAIL', '').strip().lower()
+        if '@' in env_em:
+            own.add(env_em)
+    if owner is not None:
+        acct = _get_email_account(owner)
+        if acct and acct.email:
+            own.add(acct.email.strip().lower())
     return own
 
 
@@ -107,34 +121,74 @@ def _owner_of(request):
     return user if (user is not None and user.is_authenticated) else None
 
 
+def _is_owner_account(user) -> bool:
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    owner_name = getattr(settings, 'OWNER_USERNAME', 'satish166') or 'satish166'
+    return str(getattr(user, 'username', '') or '').strip().lower() == owner_name.strip().lower()
+
+
+def _auth_required(message: str = 'Is feature ke liye pehle Login ya Free Register karein.') -> JsonResponse:
+    return JsonResponse({'ok': False, 'authRequired': True, 'error': message}, status=401)
+
+
+def _get_email_account(owner) -> UserEmailAccount | None:
+    if owner is None or not getattr(owner, 'is_authenticated', False):
+        return None
+    return UserEmailAccount.objects.filter(user=owner).first()
+
+
 def _get_profile(owner=None) -> UserProfile:
-    if owner is not None:
-        profile, _ = UserProfile.objects.get_or_create(
-            owner=owner,
-            defaults={
-                'full_name': owner.get_full_name() or owner.username,
-                'email': owner.email or '',
-            },
+    if owner is None:
+        # Unsaved generic template for Guest browsing (never exposes saved user data)
+        return UserProfile(
+            owner=None,
+            full_name='Guest Explorer',
+            email='',
+            phone='',
+            target_role='Python / AI / Software Developer',
+            experience='0-2 years',
+            location='India / Remote',
+            skills_csv='Python, SQL, FastAPI, Django, React, AI',
+            resume_url='',
         )
-        return profile
-    profile = UserProfile.objects.filter(owner__isnull=True).order_by('id').first()
+    profile = UserProfile.objects.filter(owner=owner).first()
     if profile:
         return profile
-    return UserProfile.objects.create(
-        owner=None,
-        full_name=os.getenv('DEFAULT_PROFILE_NAME', '').strip() or 'Your Name',
-        email=os.getenv('DEFAULT_PROFILE_EMAIL', '').strip(),
-        phone=os.getenv('DEFAULT_PROFILE_PHONE', '').strip(),
-        resume_url=os.getenv('DEFAULT_RESUME_URL', '').strip(),
+    if _is_owner_account(owner):
+        legacy = UserProfile.objects.filter(owner__isnull=True).order_by('id').first()
+        if legacy:
+            legacy.owner = owner
+            legacy.save(update_fields=['owner', 'updated_at'])
+            return legacy
+    profile, _ = UserProfile.objects.get_or_create(
+        owner=owner,
+        defaults={
+            'full_name': owner.get_full_name() or owner.username,
+            'email': owner.email or '',
+            'target_role': 'Software / Python / AI Developer',
+            'location': 'India',
+        },
     )
+    return profile
 
 
 def _jobs_qs(owner=None):
-    return TrackedJob.objects.filter(owner=owner) if owner is not None else TrackedJob.objects.filter(owner__isnull=True)
+    if owner is None:
+        return TrackedJob.objects.none()
+    if _is_owner_account(owner):
+        return TrackedJob.objects.filter(Q(owner=owner) | Q(owner__isnull=True))
+    return TrackedJob.objects.filter(owner=owner)
 
 
 def _chats_qs(owner=None):
-    return ChatMessage.objects.filter(owner=owner) if owner is not None else ChatMessage.objects.filter(owner__isnull=True)
+    if owner is None:
+        return ChatMessage.objects.none()
+    if _is_owner_account(owner):
+        return ChatMessage.objects.filter(Q(owner=owner) | Q(owner__isnull=True))
+    return ChatMessage.objects.filter(owner=owner)
 
 
 def _json_body(request) -> dict:
@@ -169,10 +223,9 @@ def _clamp_tracked_fields(fields: dict) -> dict:
 
 
 def _sync_jobs_from_n8n(owner=None, fetch_gmail: bool = False) -> tuple[bool, str | None]:
-    if not is_n8n_configured():
+    if not (_is_owner_account(owner) and is_n8n_configured()):
         return False, None
-    # Shared n8n job_hunt_log always syncs into owner=None so both Discover & anonymous Tracker stay populated.
-    target_owner = None if owner is not None else owner
+    target_owner = owner
     sync_warning = None
     try:
         if fetch_gmail:
@@ -274,8 +327,10 @@ def _build_gmail_discovered_jobs(
     owner=None,
     gmail_only: bool = False,
 ) -> list[dict]:
+    if owner is None:
+        return []
     pool: dict[str, TrackedJob] = {}
-    for job in _jobs_qs(None).order_by('-updated_at', '-id'):
+    for job in _jobs_qs(owner).order_by('-updated_at', '-id'):
         pool[job.dedupe_key.lower()] = job
     if owner is not None:
         for job in _jobs_qs(owner).order_by('-updated_at', '-id'):
@@ -386,6 +441,42 @@ def _build_whatsapp_queue_payload(profile_dict: dict, owner=None) -> dict:
     }
 
 
+def _safe_status_for_user(owner=None) -> dict:
+    data = get_integration_status()
+    if not _is_owner_account(owner):
+        return {
+            'n8nConfigured': False,
+            'n8nWebhookUrl': '',
+            'careerAssistantUrl': '',
+            'voiceConfigured': False,
+            'adzunaConfigured': False,
+            'jsearchConfigured': False,
+            'serpapiConfigured': False,
+            'joobleConfigured': False,
+            'atsConfigured': False,
+            'whatsappCloudConfigured': False,
+            'googleOAuthConfigured': data.get('googleOAuthConfigured', False),
+            'dbEngine': data.get('dbEngine', 'postgresql'),
+            'storageMode': data.get('dbEngine', 'postgresql'),
+        }
+    return data
+
+
+def _parse_skills_csv(raw_skills) -> str:
+    if isinstance(raw_skills, list):
+        items = [str(s).strip() for s in raw_skills if str(s).strip()]
+    else:
+        items = [s.strip() for s in re.split(r'[,\n]+', str(raw_skills or '')) if s.strip()]
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        low = item.lower()
+        if low not in seen:
+            seen.add(low)
+            out.append(item[:40])
+    return ', '.join(out[:25])
+
+
 @ensure_csrf_cookie
 def index(request):
     owner = _owner_of(request)
@@ -394,7 +485,7 @@ def index(request):
         request,
         'jobs/index.html',
         {
-            'initial_status': get_integration_status(),
+            'initial_status': _safe_status_for_user(owner),
             'profile_name': profile.full_name,
         },
     )
@@ -403,55 +494,182 @@ def index(request):
 @require_http_methods(['GET'])
 def api_status(request):
     owner = _owner_of(request)
+    acct = _get_email_account(owner)
     return JsonResponse({
         'ok': True,
-        **get_integration_status(),
+        **_safe_status_for_user(owner),
         'authenticated': owner is not None,
+        'isOwner': _is_owner_account(owner),
         'username': owner.username if owner else '',
+        'emailAccount': acct.to_status_dict() if acct else {'connected': False, 'provider': '', 'email': ''},
     })
 
 
 @require_http_methods(['GET'])
 def api_auth_me(request):
     owner = _owner_of(request)
+    auth = owner is not None
+    profile = _get_profile(owner).to_dict() if auth else None
+    acct = _get_email_account(owner) if auth else None
     return JsonResponse({
         'ok': True,
-        'authenticated': owner is not None,
-        'username': owner.username if owner else '',
-        'email': owner.email if owner else '',
+        'authenticated': auth,
+        'isOwner': _is_owner_account(owner) if auth else False,
+        'username': owner.username if auth else '',
+        'fullName': (profile or {}).get('fullName', '') or (owner.get_full_name() if auth else ''),
+        'email': (profile or {}).get('email', '') or (owner.email if auth else ''),
+        'profile': profile,
+        'emailAccount': acct.to_status_dict() if acct else {'connected': False, 'provider': '', 'email': ''},
+        'googleOAuthConfigured': is_google_oauth_configured(),
+    })
+
+
+@require_http_methods(['GET', 'POST'])
+def api_auth_check_exists(request):
+    data = _json_body(request) if request.method == 'POST' else {}
+    email = str(data.get('email') or request.GET.get('email') or '').strip().lower()
+    username = str(data.get('username') or request.GET.get('username') or '').strip()
+    User = get_user_model()
+    email_exists = bool(email and User.objects.filter(email__iexact=email).exists())
+    username_exists = bool(username and User.objects.filter(username__iexact=username).exists())
+    owner_reserved = (getattr(settings, 'OWNER_USERNAME', 'satish166') or 'satish166').strip().lower()
+    reserved = bool(username and username.lower() == owner_reserved)
+    return JsonResponse({
+        'ok': True,
+        'exists': email_exists or username_exists,
+        'emailExists': email_exists,
+        'usernameExists': username_exists,
+        'reserved': reserved,
     })
 
 
 @require_http_methods(['POST'])
 def api_auth_signup(request):
     data = _json_body(request)
+    email = str(data.get('email') or '').strip().lower()
+    full_name = str(data.get('fullName') or data.get('full_name') or '').strip()
     username = str(data.get('username') or '').strip()[:40]
-    email = str(data.get('email') or '').strip()
     password = str(data.get('password') or '')
-    if not re.match(r'^[a-zA-Z0-9._-]{3,40}$', username):
-        return JsonResponse({'ok': False, 'error': 'Username must be 3–40 letters/numbers (._- allowed).'}, status=400)
+    target_role = str(data.get('targetRole') or data.get('target_role') or '').strip()
+    location = str(data.get('location') or '').strip()
+    experience = str(data.get('experience') or '').strip() or '0-2 years'
+    resume_url = str(data.get('resumeUrl') or data.get('resume_url') or '').strip()
+    skills_csv = _parse_skills_csv(data.get('skills'))
+
+    if len(full_name) < 2:
+        return JsonResponse({'ok': False, 'requiredField': 'fullName', 'error': 'Full Name daalna zaroori hai (min 2 letters).'}, status=400)
+    if not email or not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
+        return JsonResponse({'ok': False, 'requiredField': 'email', 'error': 'Valid Email address daalna zaroori hai.'}, status=400)
+    if len(target_role) < 2:
+        return JsonResponse({'ok': False, 'requiredField': 'targetRole', 'error': 'Target Job Role daalna zaroori hai (e.g. Python Developer).'}, status=400)
+    if len(location) < 2:
+        return JsonResponse({'ok': False, 'requiredField': 'location', 'error': 'Preferred City / Location daalna zaroori hai.'}, status=400)
+    if not skills_csv:
+        return JsonResponse({'ok': False, 'requiredField': 'skills', 'error': 'Kam se kam 1 skill daalna zaroori hai.'}, status=400)
     if len(password) < 6:
-        return JsonResponse({'ok': False, 'error': 'Password must be at least 6 characters.'}, status=400)
+        return JsonResponse({'ok': False, 'requiredField': 'password', 'error': 'Password kam se kam 6 characters ka hona chahiye.'}, status=400)
+
     User = get_user_model()
-    if User.objects.filter(username__iexact=username).exists():
-        return JsonResponse({'ok': False, 'error': 'Username already exists. Please sign in.'}, status=400)
-    user = User.objects.create_user(username=username, email=email, password=password)
-    login(request, user)
+    # Condition check: pehle se register hai ya nahi
+    if User.objects.filter(email__iexact=email).exists():
+        return JsonResponse({
+            'ok': False,
+            'alreadyRegistered': True,
+            'error': 'Is email se account pehle se register hai! Please Sign In karein.',
+        }, status=409)
+
+    owner_reserved = (getattr(settings, 'OWNER_USERNAME', 'satish166') or 'satish166').strip().lower()
+    if username and username.lower() == owner_reserved:
+        owner_env_email = os.getenv('DEFAULT_PROFILE_EMAIL', '').strip().lower()
+        if not owner_env_email or email != owner_env_email:
+            return JsonResponse({'ok': False, 'error': 'This username is reserved. Please pick another username.'}, status=403)
+
+    if username and User.objects.filter(username__iexact=username).exists():
+        return JsonResponse({
+            'ok': False,
+            'alreadyRegistered': True,
+            'error': 'Yeh username pehle se register hai! Please Sign In karein.',
+        }, status=409)
+
+    if not username:
+        base_slug = re.sub(r'[^a-zA-Z0-9._-]+', '', email.split('@')[0])[:28] or 'user'
+        if base_slug.lower() == owner_reserved:
+            base_slug = f'{base_slug}_user'
+        username = base_slug
+        suffix = 1
+        while User.objects.filter(username__iexact=username).exists() or username.lower() == owner_reserved:
+            suffix += 1
+            username = f'{base_slug[:24]}{suffix}'
+
+    if not re.match(r'^[a-zA-Z0-9._-]{3,40}$', username):
+        return JsonResponse({'ok': False, 'requiredField': 'username', 'error': 'Username must be 3–40 letters/numbers (._- allowed).'}, status=400)
+
+    user = User.objects.create_user(
+        username=username,
+        email=email,
+        password=password,
+        first_name=full_name[:120],
+    )
+    login(request, user, backend='django.contrib.auth.backends.ModelBackend')
     profile = _get_profile(user)
-    return JsonResponse({'ok': True, 'authenticated': True, 'username': user.username, 'email': user.email, 'profile': profile.to_dict()})
+    profile.full_name = full_name[:120]
+    profile.email = email
+    profile.target_role = target_role[:160]
+    profile.location = location[:120]
+    profile.experience = experience[:80]
+    if resume_url:
+        profile.resume_url = resume_url[:600]
+    profile.skills_csv = skills_csv
+    profile.save()
+    return JsonResponse({
+        'ok': True,
+        'authenticated': True,
+        'isOwner': _is_owner_account(user),
+        'username': user.username,
+        'email': user.email,
+        'profile': profile.to_dict(),
+        'emailAccount': {'connected': False, 'provider': '', 'email': ''},
+    })
 
 
 @require_http_methods(['POST'])
 def api_auth_login(request):
     data = _json_body(request)
-    username = str(data.get('username') or '').strip()
+    ident = str(data.get('username') or data.get('email') or '').strip()
     password = str(data.get('password') or '')
-    user = authenticate(request, username=username, password=password)
+    if not ident or not password:
+        return JsonResponse({'ok': False, 'error': 'Username/Email aur Password dono daalo.'}, status=400)
+    User = get_user_model()
+    matched_user = None
+    if '@' in ident:
+        matched_user = User.objects.filter(email__iexact=ident).first() or User.objects.filter(username__iexact=ident).first()
+    else:
+        matched_user = User.objects.filter(username__iexact=ident).first()
+    if matched_user is None:
+        return JsonResponse({
+            'ok': False,
+            'notRegistered': True,
+            'error': 'Yeh account abhi register nahi hai! Pehle Free Register tab par click karke account banao.',
+        }, status=401)
+    user = authenticate(request, username=matched_user.username, password=password)
     if not user:
-        return JsonResponse({'ok': False, 'error': 'Invalid username or password.'}, status=401)
+        return JsonResponse({
+            'ok': False,
+            'wrongPassword': True,
+            'error': 'Password galat hai! Sahi password daalo.',
+        }, status=401)
     login(request, user)
     profile = _get_profile(user)
-    return JsonResponse({'ok': True, 'authenticated': True, 'username': user.username, 'email': user.email, 'profile': profile.to_dict()})
+    acct = _get_email_account(user)
+    return JsonResponse({
+        'ok': True,
+        'authenticated': True,
+        'isOwner': _is_owner_account(user),
+        'username': user.username,
+        'email': user.email,
+        'profile': profile.to_dict(),
+        'emailAccount': acct.to_status_dict() if acct else {'connected': False, 'provider': '', 'email': ''},
+    })
 
 
 @require_http_methods(['POST'])
@@ -460,12 +678,195 @@ def api_auth_logout(request):
     return JsonResponse({'ok': True, 'authenticated': False})
 
 
+@require_http_methods(['GET'])
+def api_auth_google_start(request):
+    if not is_google_oauth_configured():
+        return redirect('/?google_error=not_configured')
+    intent = (request.GET.get('intent') or 'login').strip()
+    if intent not in ('login', 'connect'):
+        intent = 'login'
+    state_token = secrets.token_urlsafe(24)
+    request.session['google_oauth_state'] = state_token
+    request.session['google_oauth_intent'] = intent
+    return redirect(build_google_auth_url(request, state_token))
+
+
+@require_http_methods(['GET'])
+def api_auth_google_callback(request):
+    err = (request.GET.get('error') or '').strip()
+    if err:
+        return redirect(f'/?google_error={err}')
+    code = (request.GET.get('code') or '').strip()
+    state = (request.GET.get('state') or '').strip()
+    expected_state = request.session.pop('google_oauth_state', '')
+    intent = request.session.pop('google_oauth_intent', 'login')
+    if not code or not expected_state or state != expected_state:
+        return redirect('/?google_error=invalid_state')
+    if not is_google_oauth_configured():
+        return redirect('/?google_error=not_configured')
+
+    try:
+        token_data = exchange_google_code(code, build_google_redirect_uri(request))
+        access_token = str(token_data.get('access_token') or '').strip()
+        info = fetch_google_userinfo(access_token)
+        g_email = str(info.get('email') or '').strip().lower()
+        g_name = str(info.get('name') or '').strip()
+        if not g_email or '@' not in g_email:
+            return redirect('/?google_error=no_email')
+
+        User = get_user_model()
+        if intent == 'connect' and request.user.is_authenticated:
+            target_user = request.user
+        else:
+            target_user = User.objects.filter(email__iexact=g_email).first()
+            if target_user is None:
+                base_slug = re.sub(r'[^a-zA-Z0-9._-]+', '', g_email.split('@')[0])[:28] or 'user'
+                owner_reserved = (getattr(settings, 'OWNER_USERNAME', 'satish166') or 'satish166').strip().lower()
+                owner_env_email = os.getenv('DEFAULT_PROFILE_EMAIL', '').strip().lower()
+                if owner_env_email and g_email == owner_env_email and not User.objects.filter(username__iexact=owner_reserved).exists():
+                    candidate = owner_reserved
+                else:
+                    candidate = base_slug
+                    n = 1
+                    while User.objects.filter(username__iexact=candidate).exists() or candidate.lower() == owner_reserved:
+                        n += 1
+                        candidate = f'{base_slug[:24]}{n}'
+                target_user = User.objects.create_user(
+                    username=candidate,
+                    password=secrets.token_urlsafe(24),
+                    email=g_email,
+                    first_name=g_name[:120],
+                )
+            login(request, target_user, backend='django.contrib.auth.backends.ModelBackend')
+
+        prof = _get_profile(target_user)
+        updated = False
+        if not prof.email:
+            prof.email = g_email
+            updated = True
+        if g_name and (not prof.full_name or prof.full_name == target_user.username):
+            prof.full_name = g_name[:120]
+            updated = True
+        if updated:
+            prof.save()
+
+        acct = save_google_oauth_account(target_user, g_email, token_data)
+        try:
+            sync_user_gmail_jobs(acct, prof.to_dict(), max_messages=15)
+        except Exception:
+            pass
+        return redirect('/?gmail_connected=1')
+    except Exception:
+        return redirect('/?google_error=oauth_failed')
+
+
+@require_http_methods(['GET'])
+def api_email_status(request):
+    owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Email connection status dekhne ke liye pehle Login karein.')
+    acct = _get_email_account(owner)
+    return JsonResponse({
+        'ok': True,
+        'isOwner': _is_owner_account(owner),
+        'googleOAuthConfigured': is_google_oauth_configured(),
+        'emailAccount': acct.to_status_dict() if acct else {'connected': False, 'provider': '', 'email': ''},
+    })
+
+
+@require_http_methods(['POST'])
+def api_email_connect_app_password(request):
+    owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Apna Gmail connect karne ke liye pehle Login ya Register karein.')
+    data = _json_body(request)
+    gmail_addr = str(data.get('email') or '').strip().lower()
+    app_pw = str(data.get('appPassword') or data.get('app_password') or '')
+    try:
+        acct = test_and_save_app_password(owner, gmail_addr, app_pw)
+    except ValueError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': f'Gmail connect nahi ho paaya: {str(exc)[:140]}'}, status=502)
+
+    prof = _get_profile(owner)
+    if not prof.email:
+        prof.email = gmail_addr
+        prof.save(update_fields=['email', 'updated_at'])
+
+    synced_jobs: list[dict] = []
+    sync_error = None
+    try:
+        synced_jobs = sync_user_gmail_jobs(acct, prof.to_dict(), max_messages=15)
+    except Exception as exc:
+        sync_error = str(exc)[:160]
+
+    return JsonResponse({
+        'ok': True,
+        'emailAccount': acct.to_status_dict(),
+        'syncedCount': len(synced_jobs),
+        'jobs': synced_jobs,
+        'syncError': sync_error,
+    })
+
+
+@require_http_methods(['POST'])
+def api_email_disconnect(request):
+    owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Login required.')
+    UserEmailAccount.objects.filter(user=owner).delete()
+    return JsonResponse({'ok': True, 'emailAccount': {'connected': False, 'provider': '', 'email': ''}})
+
+
+@require_http_methods(['POST'])
+def api_email_sync(request):
+    owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Apne Gmail se job alerts nikalne ke liye pehle Login karein.')
+    acct = _get_email_account(owner)
+    prof = _get_profile(owner).to_dict()
+    if acct and acct.email:
+        try:
+            synced = sync_user_gmail_jobs(acct, prof, max_messages=25)
+            return JsonResponse({
+                'ok': True,
+                'provider': acct.provider,
+                'email': acct.email,
+                'syncedCount': len(synced),
+                'jobs': synced,
+                'emailAccount': acct.to_status_dict(),
+            })
+        except Exception as exc:
+            return JsonResponse({'ok': False, 'error': f'Gmail sync failed: {str(exc)[:180]}'}, status=502)
+
+    if _is_owner_account(owner) and is_n8n_configured():
+        ok, err = _sync_jobs_from_n8n(owner, fetch_gmail=True)
+        cnt = _jobs_qs(owner).count()
+        return JsonResponse({'ok': ok, 'provider': 'n8n', 'syncedCount': cnt, 'error': err})
+
+    return JsonResponse({
+        'ok': False,
+        'needsEmailConnect': True,
+        'error': 'Pehle Profile tab mein apna Gmail connect karein (Google OAuth ya 16-digit App Password).',
+    }, status=400)
+
+
 @require_http_methods(['GET', 'PUT', 'POST'])
 def api_profile(request):
     owner = _owner_of(request)
     profile = _get_profile(owner)
     if request.method == 'GET':
-        return JsonResponse({'ok': True, 'profile': profile.to_dict()})
+        acct = _get_email_account(owner)
+        return JsonResponse({
+            'ok': True,
+            'guestMode': owner is None,
+            'isOwner': _is_owner_account(owner),
+            'profile': profile.to_dict(),
+            'emailAccount': acct.to_status_dict() if acct else {'connected': False, 'provider': '', 'email': ''},
+        })
+    if owner is None:
+        return _auth_required('Apni profile save karne ke liye pehle Login ya Register karein.')
 
     data = _json_body(request)
     profile.full_name = str(data.get('fullName', profile.full_name)).strip()[:120] or profile.full_name
@@ -492,6 +893,8 @@ def api_profile(request):
 @require_http_methods(['POST'])
 def api_profile_resume_upload(request):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Resume PDF upload aur parse karne ke liye pehle Login karein.')
     uploaded = request.FILES.get('file')
     if not uploaded:
         return JsonResponse({'ok': False, 'error': 'Please select a PDF resume file.'}, status=400)
@@ -534,16 +937,35 @@ def api_jobs_search(request):
     owner = _owner_of(request)
     profile = _get_profile(owner).to_dict()
     q = request.GET.get('q', '').strip()
-    location = request.GET.get('location', '').strip() or 'India'
+    location = request.GET.get('location', '').strip() or (profile.get('location') if owner else '') or 'India'
     fresher = request.GET.get('fresher', '0').lower() in ('1', 'true', 'yes')
     refresh = request.GET.get('refresh', '0').lower() in ('1', 'true', 'yes')
+    sync_gmail = request.GET.get('sync_gmail', '0').lower() in ('1', 'true', 'yes')
+    deep_param = request.GET.get('deep', '').strip()
+    wants_deep = (deep_param.lower() in ('1', 'true', 'yes')) or refresh or sync_gmail
+
+    if owner is None and wants_deep:
+        return _auth_required('Deep Search (All 18+ Boards, Personalized Match & Gmail Alerts) ke liye pehle Login ya Free Register karein.')
+
+    include_deep = (owner is not None) if not deep_param else (deep_param.lower() in ('1', 'true', 'yes'))
+    if not q:
+        q = (str(profile.get('targetRole') or '').strip() if owner else '') or 'Python Software Developer'
+
     platforms_list = parse_selected_platforms(request.GET.get('platforms', '').strip() or None)
     platforms_key = ','.join(sorted(platforms_list))
-    raw_cache_key = f'{(q or "jobs").lower()[:120]}|{location.lower()[:60]}|{int(fresher)}|{platforms_key}'
+    scope_tag = 'deep' if include_deep else 'guest'
+    raw_cache_key = f'{scope_tag}:{(q or "jobs").lower()[:110]}|{location.lower()[:60]}|{int(fresher)}|{platforms_key}'
     cache_key = raw_cache_key if len(raw_cache_key) <= 255 else f'{raw_cache_key[:230]}|{hashlib.sha256(raw_cache_key.encode()).hexdigest()[:16]}'
 
-    if is_n8n_configured() and (refresh or _jobs_qs(None).count() <= 5):
-        _sync_jobs_from_n8n(owner, fetch_gmail=False)
+    if owner is not None:
+        acct = _get_email_account(owner)
+        if acct and acct.email and sync_gmail:
+            try:
+                sync_user_gmail_jobs(acct, profile, max_messages=20)
+            except Exception:
+                pass
+        elif _is_owner_account(owner) and is_n8n_configured() and (sync_gmail or refresh or _jobs_qs(owner).count() <= 5):
+            _sync_jobs_from_n8n(owner, fetch_gmail=sync_gmail)
 
     cached = False
     cached_age_min = 0
@@ -555,11 +977,24 @@ def api_jobs_search(request):
             cached = True
             cached_age_min = max(0, int((timezone.now() - entry.updated_at).total_seconds() // 60))
             payload = dict(entry.payload_json)
+            if owner is not None:
+                rescore_jobs = []
+                for job in payload.get('jobs', []):
+                    j_copy = dict(job)
+                    sc, matched = compute_match_score(
+                        f"{j_copy.get('company', '')} {j_copy.get('job_location', '')} {j_copy.get('reason', '')}",
+                        str(j_copy.get('title') or ''),
+                        profile,
+                    )
+                    j_copy['score'] = sc
+                    j_copy['matchedSkills'] = matched
+                    rescore_jobs.append(j_copy)
+                payload['jobs'] = rescore_jobs
 
     if payload is None:
-        result = search_all_platforms(q, location, fresher, profile, selected_platforms=platforms_list)
+        result = search_all_platforms(q, location, fresher, profile, selected_platforms=platforms_list, include_deep=include_deep)
         has_error = any(s.get('status') == 'error' for s in result.get('sources', []))
-        if result.get('liveKeysConfigured') and not has_error:
+        if (result.get('liveKeysConfigured') or not include_deep) and not has_error:
             SearchCache.objects.update_or_create(
                 cache_key=cache_key,
                 defaults={
@@ -592,11 +1027,13 @@ def api_jobs_search(request):
     )
     gmail_only_count = sum(1 for j in gmail_jobs if j.get('fromGmail'))
     sources = list(payload.get('sources', []))
-    sources.insert(0, {
-        'name': 'Gmail / n8n Alerts',
-        'count': gmail_only_count,
-        'status': 'ok' if (gmail_only_count or is_n8n_configured()) else 'optional_unconfigured',
-    })
+    if owner is not None:
+        acct = _get_email_account(owner)
+        sources.insert(0, {
+            'name': 'My Gmail Alerts' if acct else 'Gmail Alerts',
+            'count': gmail_only_count,
+            'status': 'ok' if (gmail_only_count or (acct and acct.email) or (_is_owner_account(owner) and is_n8n_configured())) else 'optional_unconfigured',
+        })
 
     return JsonResponse({
         'ok': True,
@@ -606,6 +1043,7 @@ def api_jobs_search(request):
         'cached': cached,
         'cachedAgeMinutes': cached_age_min,
         'cacheTtlHours': SEARCH_CACHE_TTL_HOURS,
+        'deepMode': bool(payload.get('deepMode', True)),
         'jobs': merged_jobs,
         'sources': sources,
         'launchers': payload.get('launchers', []),
@@ -617,13 +1055,15 @@ def api_jobs_search(request):
 @require_http_methods(['POST'])
 def api_jobs_match(request):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('AI JD Match aur Cover Letter dekhne ke liye pehle Login ya Register karein.')
     profile = _get_profile(owner).to_dict()
     data = _json_body(request)
     job = data.get('job') if isinstance(data.get('job'), dict) else {}
     use_ai = bool(data.get('useAi', False))
     analysis = analyze_jd_match(job, profile)
 
-    if use_ai and is_n8n_configured():
+    if use_ai and _is_owner_account(owner) and is_n8n_configured():
         try:
             prompt = (
                 f'Write a crisp, human-sounding tailored cover note (under 130 words) and 3 short bullet resume tips '
@@ -645,6 +1085,15 @@ def api_jobs_match(request):
 @require_http_methods(['GET'])
 def api_jobs_followups(request):
     owner = _owner_of(request)
+    if owner is None:
+        return JsonResponse({
+            'ok': True,
+            'authRequired': True,
+            'today': today_ist(),
+            'dueCount': 0,
+            'due': [],
+            'upcoming': [],
+        })
     profile = _get_profile(owner).to_dict()
     today = today_ist()
     soon = add_days_ist(today, 3)
@@ -693,11 +1142,35 @@ def api_jobs_followups(request):
 def api_jobs_log(request):
     owner = _owner_of(request)
     if request.method == 'GET':
+        if owner is None:
+            return JsonResponse({
+                'ok': True,
+                'authRequired': True,
+                'jobs': [],
+                'counts': {
+                    'total': 0, 'saved': 0, 'applied': 0, 'interview': 0,
+                    'rejected': 0, 'offer': 0, 'responseRate': 0,
+                    'withPhone': 0, 'withEmail': 0, 'followupsDue': 0,
+                },
+                'today': today_ist(),
+                'synced': False,
+                'syncError': None,
+                'storageMode': _safe_status_for_user(None)['storageMode'],
+            })
         sync_error = None
         synced = False
         if request.GET.get('sync') in ('1', 'true'):
             fetch_gmail = request.GET.get('fetch_gmail') in ('1', 'true')
-            synced, sync_error = _sync_jobs_from_n8n(owner, fetch_gmail=fetch_gmail)
+            if _is_owner_account(owner) and is_n8n_configured():
+                synced, sync_error = _sync_jobs_from_n8n(owner, fetch_gmail=fetch_gmail)
+            elif fetch_gmail:
+                acct = _get_email_account(owner)
+                if acct and acct.email:
+                    try:
+                        sync_user_gmail_jobs(acct, _get_profile(owner).to_dict(), max_messages=20)
+                        synced = True
+                    except Exception as exc:
+                        sync_error = str(exc)[:180]
         today = today_ist()
         profile_dict = _get_profile(owner).to_dict()
         own_emails = _own_emails_set(profile_dict, owner=owner)
@@ -734,9 +1207,11 @@ def api_jobs_log(request):
             'today': today,
             'synced': synced,
             'syncError': sync_error,
-            'storageMode': get_integration_status()['storageMode'],
+            'storageMode': _safe_status_for_user(owner)['storageMode'],
         })
 
+    if owner is None:
+        return _auth_required('Jobs save ya status update karne ke liye pehle Login ya Register karein.')
     data = _json_body(request)
     title = str(data.get('title') or '').strip()
     company = str(data.get('company') or '').strip()
@@ -783,7 +1258,7 @@ def api_jobs_log(request):
 
     n8n_synced = False
     n8n_error = None
-    if owner is None and is_n8n_configured():
+    if _is_owner_account(owner) and is_n8n_configured():
         try:
             remote = n8n_upsert_job(job.to_dict())
             if isinstance(remote.get('id'), int):
@@ -805,6 +1280,8 @@ def api_jobs_log(request):
 @require_http_methods(['DELETE'])
 def api_job_delete(request, dedupe_key: str):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Login required to delete saved jobs.')
     key = unquote(dedupe_key).lower().strip()
     deleted, _ = _jobs_qs(owner).filter(dedupe_key=key).delete()
     if not deleted and key != dedupe_key.lower().strip():
@@ -812,7 +1289,7 @@ def api_job_delete(request, dedupe_key: str):
         deleted, _ = _jobs_qs(owner).filter(dedupe_key=key).delete()
     if not deleted:
         return JsonResponse({'ok': False, 'error': 'Job not found.'}, status=404)
-    if is_n8n_configured():
+    if _is_owner_account(owner) and is_n8n_configured():
         try:
             n8n_delete_job(key)
         except Exception:
@@ -823,6 +1300,8 @@ def api_job_delete(request, dedupe_key: str):
 @require_http_methods(['POST'])
 def api_jobs_parse(request):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('JD Paste & Parse karne ke liye pehle Login karein.')
     data = _json_body(request)
     raw_text = str(data.get('text') or '').strip()
     if not raw_text:
@@ -839,6 +1318,8 @@ def api_jobs_parse(request):
 @require_http_methods(['GET'])
 def api_whatsapp_queue(request):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('WhatsApp Queue dekhne ke liye pehle Login karein.')
     profile = _get_profile(owner).to_dict()
     return JsonResponse(_build_whatsapp_queue_payload(profile, owner))
 
@@ -846,6 +1327,8 @@ def api_whatsapp_queue(request):
 @require_http_methods(['POST'])
 def api_apply_whatsapp_sent(request):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('WhatsApp par apply karne ke liye pehle Login ya Register karein.')
     data = _json_body(request)
     dedupe_key = str(data.get('dedupe_key') or '').lower().strip()[:180]
     job = _jobs_qs(owner).filter(dedupe_key=dedupe_key).first()
@@ -874,7 +1357,7 @@ def api_apply_whatsapp_sent(request):
     job.save()
 
     n8n_synced = False
-    if owner is None and is_n8n_configured():
+    if _is_owner_account(owner) and is_n8n_configured():
         try:
             n8n_upsert_job(job.to_dict())
             n8n_synced = True
@@ -887,6 +1370,8 @@ def api_apply_whatsapp_sent(request):
 @require_http_methods(['GET'])
 def api_tracker_export_csv(request):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Tracker CSV export karne ke liye pehle Login karein.')
 
     def safe_cell(val) -> str:
         s = str(val if val is not None else '')
@@ -918,6 +1403,8 @@ def api_tracker_export_csv(request):
 @require_http_methods(['POST'])
 def api_apply_email(request):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Recruiter ko email apply karne ke liye pehle Login ya Free Register karein.')
     data = _json_body(request)
     to = str(data.get('to') or '').strip()
     subject = str(data.get('subject') or '').strip()
@@ -951,8 +1438,20 @@ def api_apply_email(request):
     cancelled = False
     message_id = ''
     n8n_error = None
+    from_email = ''
 
-    if is_n8n_configured():
+    user_acct = _get_email_account(owner)
+    user_send_error = None
+    if user_acct and user_acct.email:
+        try:
+            send_res = send_via_user_gmail(user_acct, to_email=to, subject=subject, body_text=body)
+            sent_via = 'user_gmail'
+            message_id = str(send_res.get('messageId') or '')
+            from_email = str(send_res.get('fromEmail') or user_acct.email)
+        except Exception as exc:
+            user_send_error = str(exc)
+            n8n_error = user_send_error
+    elif _is_owner_account(owner) and is_n8n_configured():
         try:
             res = n8n_send_email(
                 to=to,
@@ -975,11 +1474,22 @@ def api_apply_email(request):
             else:
                 n8n_error = err_str
 
-    # Log application in SQLite (and sync to n8n) when Gmail actually sent
+    if user_send_error:
+        return JsonResponse({
+            'ok': False,
+            'sent': False,
+            'sentVia': 'user_gmail_error',
+            'fromEmail': user_acct.email if user_acct else '',
+            'mailtoUrl': mailto_url,
+            'error': f'Aapki Gmail ({user_acct.email}) se mail send nahi ho paayi: {user_send_error[:180]}',
+        }, status=502)
+
+    # Log application in DB (and sync to owner n8n only for owner account) when Gmail actually sent
     tracked_job = None
     title = str(job_meta.get('title') or '').strip()
     company = str(job_meta.get('company') or '').strip()
-    if sent_via == 'n8n_gmail' and title and company:
+    did_send = sent_via in ('user_gmail', 'n8n_gmail')
+    if did_send and title and company:
         dedupe_key = str(job_meta.get('dedupe_key') or make_dedupe_key(company, title)).lower().strip()[:180]
         tracked_job = _jobs_qs(owner).filter(dedupe_key=dedupe_key).first()
         email_defaults = {
@@ -996,7 +1506,7 @@ def api_apply_email(request):
                 'followup_due': add_days_ist(today_ist(), 7),
             }),
             'score': int(job_meta.get('score') or 0),
-            'reason': f'Applied via 1-click Gmail from Job Dhundo ({today_ist()})',
+            'reason': f'Applied via Gmail from Job Dhundo ({today_ist()})',
         }
         if tracked_job:
             for k, v in email_defaults.items():
@@ -1004,7 +1514,7 @@ def api_apply_email(request):
             tracked_job.save()
         else:
             tracked_job = TrackedJob.objects.create(owner=owner, dedupe_key=dedupe_key, **email_defaults)
-        if owner is None:
+        if _is_owner_account(owner) and is_n8n_configured():
             try:
                 n8n_upsert_job(tracked_job.to_dict())
             except Exception:
@@ -1012,24 +1522,25 @@ def api_apply_email(request):
 
     return JsonResponse({
         'ok': True,
-        'sent': sent_via == 'n8n_gmail',
+        'sent': did_send,
         'pendingApproval': pending_approval,
         'cancelled': cancelled,
         'sentVia': sent_via,
+        'fromEmail': from_email,
         'messageId': message_id,
         'mailtoUrl': mailto_url,
         'n8nError': n8n_error,
         'job': tracked_job.to_dict() if tracked_job else None,
         'message': (
-            f'Email sent via Gmail to {to} and logged as applied (follow-up in 7 days)!'
-            if sent_via == 'n8n_gmail'
+            f'Email sent via {from_email or "Gmail"} to {to} and logged as applied (follow-up in 7 days)!'
+            if did_send
             else (
                 'Confirmation email aapke Gmail par bhej diya gaya hai! Inbox mein "Approve & Send Email" click karte hi recruiter ko mail send ho jayegi.'
                 if pending_approval
                 else (
                     'Email cancelled in Gmail approval — nothing was sent.'
                     if cancelled
-                    else 'n8n Gmail API key not configured yet — opening pre-filled mail client link (mailto:) instead!'
+                    else 'Apna Gmail connect karne ke liye Profile mein jayein — abhi aapke device mail app (mailto:) khol rahe hain!'
                 )
             )
         ),
@@ -1044,7 +1555,17 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
 
     # 0A. Live Gmail Inbox & n8n Sync
     if re.search(r'\b(sync gmail|gmail sync|refresh gmail|gmail se.*(?:nikal\w*|fetch|laao|lao|sync|check)|email se jobs nikal\w*)\b', lower):
-        synced, err = _sync_jobs_from_n8n(owner, fetch_gmail=True)
+        acct = _get_email_account(owner)
+        synced = False
+        err = None
+        if acct and acct.email:
+            try:
+                sync_user_gmail_jobs(acct, profile, max_messages=20)
+                synced = True
+            except Exception as exc:
+                err = str(exc)[:160]
+        elif _is_owner_account(owner) and is_n8n_configured():
+            synced, err = _sync_jobs_from_n8n(owner, fetch_gmail=True)
         gmail_jobs = _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner, gmail_only=True)
         gmail_jobs.sort(key=lambda j: (int(j.get('score') or 0), _parse_posted_ts(j.get('posted_at'))), reverse=True)
         if gmail_jobs:
@@ -1052,14 +1573,19 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
         client_action = {'type': 'sync_gmail', 'preferLocal': True}
         if synced:
             reply = (
-                f"Gmail Alerts & n8n sync complete! Ab total **{len(gmail_jobs)} Gmail-fetched job(s)** ready hain "
+                f"Gmail Alerts sync complete! Ab total **{len(gmail_jobs)} Gmail-fetched job(s)** ready hain "
                 f"(LinkedIn / Indeed / Glassdoor / Naukri main tag + `From Gmail` badge ke saath)."
                 + (f"\n⚠️ Note: {err}" if err else '')
             )
+        elif not (acct and acct.email) and not _is_owner_account(owner):
+            reply = (
+                "Apna Gmail connect karne ke liye **Profile & Setup -> Connect My Gmail** mein jaao "
+                "(Google se Sign In karo ya 16-digit Gmail App Password daalo) — phir main aapke inbox se saari real job alerts automatic fetch kar dunga!"
+            )
         else:
             reply = (
-                f"Abhi local DB mein **{len(gmail_jobs)} Gmail alert job(s)** loaded hain."
-                + (f" (n8n live sync abhi offline: {err})" if err else ' (Live n8n Gmail pull ke liye `.env` mein `N8N_JOB_DHUNDO_API_KEY` set karke server restart karo.)')
+                f"Abhi aapke account mein **{len(gmail_jobs)} Gmail alert job(s)** loaded hain."
+                + (f" ({err})" if err else '')
             )
         return reply, cards, client_action
 
@@ -1147,9 +1673,15 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
 
     # 2. Best job apply / apply on my behalf ("best job apply karo", "mere behalf pe apply")
     if re.search(r'(best\s*job|top\s*job|apply\s*kar|mere\s*behalf|behave|auto\s*apply)', lower):
+        if owner is None:
+            return (
+                '🔒 Job par apply karne ke liye pehle Login ya Free Register karein!',
+                [],
+                {'type': 'require_auth', 'message': 'Apply karne ke liye pehle Login karein.'},
+            )
         pool = list(context_jobs or [])
         if not pool:
-            res = search_all_platforms(profile.get('targetRole') or 'python data science', profile.get('location') or 'India', True, profile)
+            res = search_all_platforms(profile.get('targetRole') or 'python data science', profile.get('location') or 'India', True, profile, include_deep=True)
             pool = res['jobs']
         # Pick highest-scoring non-scam job, preferring ones with email/phone or apply URL
         safe_jobs = [j for j in pool if not j.get('scamFlags')]
@@ -1178,8 +1710,18 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
             'alreadyApplied': bool(existing and existing.status == 'applied'),
         })
         skills_str = ', '.join(best.get('matchedSkills') or profile.get('skills', [])[:3])
+        user_acct = _get_email_account(owner)
+        sender_hint = (
+            f"\n- ✉️ Confirm & Send dabate hi email **aapki Gmail (`{user_acct.email}`)** se send hogi!"
+            if (user_acct and user_acct.email)
+            else (
+                "\n- ✉️ Confirm & Send dabate hi Gmail confirmation ke baad send hogi."
+                if _is_owner_account(owner)
+                else "\n- ℹ️ Direct 1-click send ke liye **Profile -> My Gmail Access** mein apna Gmail connect karein (ya Mail App se bhejein)."
+            )
+        )
         extra = (
-            f"\n- Direct Email mila: `{best['apply_email']}` — neeche **1-Click Confirm & Send** ready hai!"
+            f"\n- Direct Email mila: `{best['apply_email']}` — neeche **1-Click Confirm & Send** ready hai!{sender_hint}"
             if best.get('apply_email')
             else '\n- Is listing mein direct email nahi diya hai — neeche **1-Click Official Apply** se apply karo ya Apply Modal mein email add karo!'
         )
@@ -1210,7 +1752,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
     if re.search(r'(search|dhund|find|job|opening|hiring|remote|fresher|intern|python|ml|data|react|django)', lower):
         cleaned_q = re.sub(r'\b(search|find|dhundo|dhund|jobs?|openings?|ke liye|mere|liye|karo|dikhao|please|pls|batao)\b', ' ', lower)
         cleaned_q = re.sub(r'\s+', ' ', cleaned_q).strip() or (profile.get('targetRole') or 'data science python')
-        res = search_all_platforms(cleaned_q, profile.get('location') or 'India', 'fresher' in lower or 'intern' in lower, profile)
+        res = search_all_platforms(cleaned_q, profile.get('location') or 'India', 'fresher' in lower or 'intern' in lower, profile, include_deep=(owner is not None))
         gmail_matches = _build_gmail_discovered_jobs(cleaned_q, profile.get('location') or 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner)
         merged = {j['dedupe_key']: j for j in res['jobs']}
         for gj in gmail_matches:
@@ -1218,7 +1760,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
         merged_list = sorted(merged.values(), key=lambda x: (int(x.get('score') or 0), _parse_posted_ts(x.get('posted_at'))), reverse=True)
         cards.append({'type': 'job_picks', 'jobs': merged_list[:5]})
         return (
-            f"**{len(merged_list)} jobs** mili multiple platforms + Gmail Alerts se for *\"{cleaned_q}\"*!\n"
+            f"**{len(merged_list)} jobs** mili multiple platforms{' + Gmail Alerts' if owner else ''} se for *\"{cleaned_q}\"*!\n"
             "Neeche top matching picks hain — har card se **1-click Apply, Direct Mail, WhatsApp, ya Save** kar sakte ho. "
             "Agar kisi best job par draft banana ho to bas bolo: *\"best job apply karo\"*.",
             cards,
@@ -1232,7 +1774,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
         gmail_jobs = _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner, gmail_only=True)
         pool = gmail_jobs if 'gmail' in prev_blob and gmail_jobs else (list(context_jobs or []) or _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner))
         if not pool:
-            res = search_all_platforms(profile.get('targetRole') or 'python data science', profile.get('location') or 'India', True, profile)
+            res = search_all_platforms(profile.get('targetRole') or 'python data science', profile.get('location') or 'India', True, profile, include_deep=(owner is not None))
             pool = res['jobs']
         pool.sort(key=lambda j: (int(j.get('score') or 0), _parse_posted_ts(j.get('posted_at'))), reverse=True)
         if pool:
@@ -1272,9 +1814,61 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
 def api_assistant_chat(request):
     owner = _owner_of(request)
     session_id = (request.GET.get('sessionId') or 'default').strip()[:80]
+    if owner is None:
+        if request.method == 'GET':
+            return JsonResponse({'ok': True, 'messages': [], 'n8nConfigured': False, 'guestMode': True})
+        if request.method == 'DELETE':
+            return JsonResponse({'ok': True, 'cleared': True})
+        data = _json_body(request)
+        message = str(data.get('message') or '').strip()
+        if not message:
+            return JsonResponse({'ok': False, 'error': 'Message cannot be empty.'}, status=400)
+        low = message.lower()
+        protected_kw = (
+            'apply', 'gmail', 'mail bhej', 'send mail', 'whatsapp', 'wa queue',
+            'deep search', 'tracker', 'profile', 'save ', 'saved', 'followup',
+            'mock interview', 'match', 'paste jd', 'sync', 'mera', 'my ',
+        )
+        if any(k in low for k in protected_kw):
+            return JsonResponse({
+                'ok': True,
+                'userMessage': {'role': 'user', 'content': message, 'source': 'user', 'timestamp': ''},
+                'assistantMessage': {
+                    'role': 'assistant',
+                    'content': (
+                        '🔒 **Login Required**\n\n'
+                        'Deep Search, Gmail Job Alerts, Apply / Mail / WhatsApp aur Personal Tracker sirf logged-in users ke liye hai — '
+                        'taaki aapka data aur email privacy bilkul safe rahe.\n\n'
+                        'Upar **Login / Free Register** button par click karke apna account banao (ya Google se connect karo), phir yeh command turant chalegi!'
+                    ),
+                    'source': 'local',
+                    'cards': [],
+                    'timestamp': '',
+                },
+                'source': 'local',
+                'clientAction': {'type': 'require_auth', 'message': 'Is feature ke liye Login ya Register karein.'},
+            })
+        profile = _get_profile(None).to_dict()
+        context_jobs = data.get('contextJobs') if isinstance(data.get('contextJobs'), list) else []
+        local_reply, local_cards, client_action = _local_assistant_reply(message, profile, context_jobs[:12], None, session_id=session_id)
+        return JsonResponse({
+            'ok': True,
+            'userMessage': {'role': 'user', 'content': message, 'source': 'user', 'timestamp': ''},
+            'assistantMessage': {
+                'role': 'assistant',
+                'content': local_reply,
+                'source': 'local',
+                'cards': local_cards,
+                'timestamp': '',
+            },
+            'source': 'local',
+            'clientAction': client_action,
+        })
+
+    is_owner_acct = _is_owner_account(owner)
     if request.method == 'GET':
         msgs = [m.to_dict() for m in _chats_qs(owner).filter(session_id=session_id)[:100]]
-        return JsonResponse({'ok': True, 'messages': msgs, 'n8nConfigured': is_n8n_configured()})
+        return JsonResponse({'ok': True, 'messages': msgs, 'n8nConfigured': bool(is_owner_acct and is_n8n_configured())})
 
     if request.method == 'DELETE':
         _chats_qs(owner).filter(session_id=session_id).delete()
@@ -1308,7 +1902,7 @@ def api_assistant_chat(request):
     local_reply, local_cards, client_action = _local_assistant_reply(message, profile, enriched_context, owner, session_id=session_id)
     cards = local_cards
 
-    if is_n8n_configured() and not (client_action and client_action.get('preferLocal')):
+    if is_owner_acct and is_n8n_configured() and not (client_action and client_action.get('preferLocal')):
         try:
             remote = n8n_chat(
                 message=message,
@@ -1357,6 +1951,8 @@ def api_assistant_chat(request):
 @require_http_methods(['POST'])
 def api_assistant_voice(request):
     owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Live Voice / Mock Interview ke liye pehle Login karein.')
     data = _json_body(request)
     message = str(data.get('message') or '').strip()
     session_id = str(data.get('sessionId') or 'voice-job-dhundo').strip()[:60]
@@ -1369,7 +1965,7 @@ def api_assistant_voice(request):
 
     if mode == 'mock_interview' and job:
         profile = _get_profile(owner).to_dict()
-        if is_n8n_configured():
+        if _is_owner_account(owner) and is_n8n_configured():
             try:
                 prompt = (
                     f'You are taking a short live Hindi/Hinglish mock interview for "{job.get("title", "")}" at "{job.get("company", "")}". '
@@ -1390,6 +1986,12 @@ def api_assistant_voice(request):
             'source': 'local_mock_interview',
         })
 
+    if not _is_owner_account(owner):
+        return JsonResponse({
+            'ok': True,
+            'reply': 'Voice coach ready hai! "Search Python jobs", "Deep search karo", ya "Apply best job" bolo.',
+            'source': 'local_voice',
+        })
     try:
         res = n8n_voice_chat(message=message, session_id=session_id, mode=mode, lang=lang)
         return JsonResponse({'ok': True, 'reply': res.get('reply', ''), 'source': 'n8n_voice'})
