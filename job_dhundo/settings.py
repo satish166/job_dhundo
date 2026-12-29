@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
-IS_VERCEL = bool(os.getenv('VERCEL') or os.getenv('VERCEL_ENV'))
+IS_LAMBDA = bool(os.getenv('AWS_LAMBDA_FUNCTION_NAME'))
 HAS_WHITENOISE = importlib.util.find_spec('whitenoise') is not None
 
 SECRET_KEY = os.getenv(
@@ -17,33 +17,25 @@ SECRET_KEY = os.getenv(
     'django-insecure-job-dhundo-local-dev-change-in-production-9f8e7d6c5b4a',
 )
 
-DEBUG = os.getenv('DJANGO_DEBUG', 'False' if IS_VERCEL else 'True').lower() in ('1', 'true', 'yes')
+DEBUG = os.getenv('DJANGO_DEBUG', 'False' if IS_LAMBDA else 'True').lower() in ('1', 'true', 'yes')
 
-default_hosts = 'localhost,127.0.0.1,.vercel.app' if IS_VERCEL else 'localhost,127.0.0.1'
 ALLOWED_HOSTS = [
     h.strip()
-    for h in os.getenv('DJANGO_ALLOWED_HOSTS', default_hosts).split(',')
+    for h in os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
     if h.strip()
 ]
-for _vercel_host in (os.getenv('VERCEL_URL', ''), os.getenv('VERCEL_PROJECT_PRODUCTION_URL', '')):
-    _clean_host = _vercel_host.strip()
-    if _clean_host and _clean_host not in ALLOWED_HOSTS:
-        ALLOWED_HOSTS.append(_clean_host)
+if IS_LAMBDA:
+    for _local_host in ('localhost', '127.0.0.1'):
+        if _local_host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(_local_host)
 
-default_csrf = 'https://*.vercel.app' if IS_VERCEL else ''
 CSRF_TRUSTED_ORIGINS = [
     o.strip()
-    for o in os.getenv('DJANGO_CSRF_TRUSTED_ORIGINS', default_csrf).split(',')
+    for o in os.getenv('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(',')
     if o.strip()
 ]
-for _vercel_host in (os.getenv('VERCEL_URL', ''), os.getenv('VERCEL_PROJECT_PRODUCTION_URL', '')):
-    _clean_host = _vercel_host.strip()
-    if _clean_host:
-        _origin = f'https://{_clean_host}'
-        if _origin not in CSRF_TRUSTED_ORIGINS:
-            CSRF_TRUSTED_ORIGINS.append(_origin)
 
-if IS_VERCEL:
+if IS_LAMBDA:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     if not DEBUG:
         CSRF_COOKIE_SECURE = True
@@ -61,7 +53,6 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
-    'job_dhundo.middleware.SitePasswordMiddleware',
     *(['whitenoise.middleware.WhiteNoiseMiddleware'] if HAS_WHITENOISE else []),
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -98,7 +89,7 @@ if DATABASE_URL:
 
         db_cfg = dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=0 if IS_VERCEL else 600,
+            conn_max_age=0 if IS_LAMBDA else 600,
             conn_health_checks=True,
         )
     else:
@@ -111,7 +102,7 @@ if DATABASE_URL:
             'PASSWORD': urllib.parse.unquote(parsed.password or ''),
             'HOST': parsed.hostname or '',
             'PORT': str(parsed.port or 5432),
-            'CONN_MAX_AGE': 0 if IS_VERCEL else 600,
+            'CONN_MAX_AGE': 0 if IS_LAMBDA else 600,
             'CONN_HEALTH_CHECKS': True,
         }
         if query:
@@ -120,15 +111,6 @@ if DATABASE_URL:
     if '-pooler' in DATABASE_URL:
         db_cfg.setdefault('OPTIONS', {})['prepare_threshold'] = None
     DATABASES = {'default': db_cfg}
-elif IS_VERCEL:
-    # Vercel function filesystem is read-only; /tmp is writable (ephemeral per instance).
-    # Set DATABASE_URL (e.g. Neon Postgres) for permanent storage across cold starts.
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': Path('/tmp/db.sqlite3'),
-        }
-    }
 else:
     DATABASES = {
         'default': {

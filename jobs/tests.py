@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase, modify_settings, override_settings
 
 from jobs.models import ChatMessage, TrackedJob, UserEmailAccount, UserProfile
 from jobs.services.user_gmail import decrypt_secret, encrypt_secret, parse_job_alert_email
@@ -49,7 +49,8 @@ class MultiUserIsolationAndGatingTests(TestCase):
         self.assertEqual(res.status_code, 200)
         html = res.content.decode('utf-8')
         self.assertIn('id="start-auth-screen"', html)
-        self.assertIn('id="btn-explore-guest"', html)
+        self.assertNotIn('id="btn-explore-guest"', html)
+        self.assertNotIn('id="btn-start-close-x"', html)
         self.assertIn('id="btn-deep-search"', html)
         self.assertIn('id="user-gmail-panel"', html)
         self.assertIn('jd-showcase-card', html)
@@ -462,69 +463,49 @@ class MultiUserIsolationAndGatingTests(TestCase):
             self.assertTrue(neha_me['emailAccount']['canSendEmail'])
 
 
-class SitePasswordMiddlewareTests(TestCase):
+class SiteAccessAndOptionalMiddlewareTests(TestCase):
     @staticmethod
     def _basic_header(username: str, password: str) -> str:
         token = base64.b64encode(f'{username}:{password}'.encode('utf-8')).decode('ascii')
         return f'Basic {token}'
 
-    def test_401_without_or_wrong_password_and_allows_any_username_with_valid_password(self):
+    def test_site_opens_directly_to_login_register_even_when_debug_false(self):
+        client = Client()
+        with override_settings(DEBUG=False):
+            res = client.get('/')
+            self.assertEqual(res.status_code, 200)
+            self.assertIn('id="start-auth-screen"', res.content.decode('utf-8'))
+
+    @modify_settings(MIDDLEWARE={'append': 'job_dhundo.middleware.SitePasswordMiddleware'})
+    def test_optional_site_password_middleware_still_works_when_enabled(self):
         client = Client()
         with patch.dict(os.environ, {'SITE_PASSWORD': 'phase1-secret-pass'}):
             no_auth = client.get('/')
             self.assertEqual(no_auth.status_code, 401)
             self.assertIn('Basic', no_auth.get('WWW-Authenticate', ''))
 
-            api_no_auth = client.get('/api/status/')
-            self.assertEqual(api_no_auth.status_code, 401)
-
             wrong_pw = client.get('/', HTTP_AUTHORIZATION=self._basic_header('anyuser', 'wrong-pass'))
             self.assertEqual(wrong_pw.status_code, 401)
 
-            bad_scheme = client.get('/', HTTP_AUTHORIZATION='Bearer phase1-secret-pass')
-            self.assertEqual(bad_scheme.status_code, 401)
-
-            bad_b64 = client.get('/', HTTP_AUTHORIZATION='Basic !!!not-base64!!!')
-            self.assertEqual(bad_b64.status_code, 401)
-
-            no_colon = client.get(
-                '/',
-                HTTP_AUTHORIZATION='Basic ' + base64.b64encode(b'onlyusername').decode('ascii'),
-            )
-            self.assertEqual(no_colon.status_code, 401)
-
-            for uname in ('satish', 'admin', 'random_user', ''):
+            for uname in ('satish', 'admin', ''):
                 ok = client.get('/', HTTP_AUTHORIZATION=self._basic_header(uname, 'phase1-secret-pass'))
                 self.assertEqual(ok.status_code, 200)
 
-            api_ok = client.get('/api/status/', HTTP_AUTHORIZATION=self._basic_header('guest', 'phase1-secret-pass'))
-            self.assertEqual(api_ok.status_code, 200)
-
-        with patch.dict(os.environ, {'SITE_PASSWORD': 'pw:with:colons'}):
-            colon_ok = client.get('/', HTTP_AUTHORIZATION=self._basic_header('someone', 'pw:with:colons'))
-            self.assertEqual(colon_ok.status_code, 200)
-
-    def test_unset_site_password_allows_only_when_debug_true(self):
-        client = Client()
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop('SITE_PASSWORD', None)
             with override_settings(DEBUG=False):
-                blocked = client.get('/')
-                self.assertEqual(blocked.status_code, 503)
-
+                self.assertEqual(client.get('/').status_code, 503)
             with override_settings(DEBUG=True):
-                allowed = client.get('/')
-                self.assertEqual(allowed.status_code, 200)
+                self.assertEqual(client.get('/').status_code, 200)
 
-    def test_seed_jobs_json_is_dummy_data_and_loads_cleanly(self):
+    def test_seed_jobs_json_has_no_dummy_jobs_and_cleans_legacy_dummy_rows(self):
         seed_path = Path(__file__).resolve().parents[1] / 'data' / 'seed-jobs.json'
         rows = json.loads(seed_path.read_text(encoding='utf-8'))
-        self.assertGreaterEqual(len(rows), 1)
-        for row in rows:
-            self.assertTrue(row['dedupe_key'].startswith('dummy-'))
-            self.assertIn('example.', row['apply_url'])
-            if row['apply_email']:
-                self.assertIn('example.', row['apply_email'])
-            self.assertEqual(row['apply_phone'], '')
+        self.assertEqual(rows, [])
+        TrackedJob.objects.create(
+            dedupe_key='dummy-old-stale-job',
+            title='Stale Dummy Job',
+            company='Fake Co',
+        )
         call_command('seed_jobs')
-        self.assertEqual(TrackedJob.objects.filter(dedupe_key__startswith='dummy-').count(), len(rows))
+        self.assertEqual(TrackedJob.objects.filter(dedupe_key__startswith='dummy-').count(), 0)

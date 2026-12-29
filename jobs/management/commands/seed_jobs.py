@@ -9,33 +9,45 @@ from jobs.models import TrackedJob, UserProfile
 
 
 class Command(BaseCommand):
-    help = 'Seed default candidate profile and real job_hunt_log rows into SQLite.'
+    help = 'Clean any legacy dummy jobs and optionally seed non-empty seed-jobs.json entries.'
 
     def handle(self, *args, **options):
-        profile, created = UserProfile.objects.get_or_create(
-            pk=1,
-            defaults={
-                'full_name': os.getenv('DEFAULT_PROFILE_NAME', '').strip() or 'Your Name',
-                'email': os.getenv('DEFAULT_PROFILE_EMAIL', '').strip(),
-                'phone': os.getenv('DEFAULT_PROFILE_PHONE', '').strip(),
-                'resume_url': os.getenv('DEFAULT_RESUME_URL', '').strip(),
-            },
-        )
-        if created:
-            self.stdout.write(self.style.SUCCESS(f'Created default profile: {profile}'))
-        else:
-            self.stdout.write(f'Profile already exists: {profile}')
+        deleted_count, _ = TrackedJob.objects.filter(
+            dedupe_key__startswith='dummy-'
+        ).delete()
+        if deleted_count:
+            self.stdout.write(f'Removed {deleted_count} dummy job row(s).')
+
+        owner_name = os.getenv('DEFAULT_PROFILE_NAME', '').strip()
+        owner_email = os.getenv('DEFAULT_PROFILE_EMAIL', '').strip()
+        owner_phone = os.getenv('DEFAULT_PROFILE_PHONE', '').strip()
+        owner_resume = os.getenv('DEFAULT_RESUME_URL', '').strip()
+        if owner_name or owner_email:
+            profile, created = UserProfile.objects.get_or_create(
+                pk=1,
+                defaults={
+                    'full_name': owner_name or 'Owner',
+                    'email': owner_email,
+                    'phone': owner_phone,
+                    'resume_url': owner_resume,
+                },
+            )
+            if created:
+                self.stdout.write(self.style.SUCCESS(f'Created owner profile: {profile}'))
 
         seed_path = Path(settings.BASE_DIR) / 'data' / 'seed-jobs.json'
         if not seed_path.exists():
-            self.stdout.write(self.style.WARNING('data/seed-jobs.json not found — skipping job seed.'))
+            self.stdout.write('data/seed-jobs.json not found — skipping seed.')
             return
 
-        rows = json.loads(seed_path.read_text(encoding='utf-8'))
+        rows = json.loads(seed_path.read_text(encoding='utf-8') or '[]')
         inserted = 0
         for row in rows:
+            dk = str(row.get('dedupe_key') or '').lower().strip()
+            if not dk or dk.startswith('dummy-'):
+                continue
             _, was_created = TrackedJob.objects.get_or_create(
-                dedupe_key=row['dedupe_key'].lower().strip(),
+                dedupe_key=dk,
                 defaults={
                     'title': row.get('title', 'Untitled'),
                     'company': row.get('company', 'Unknown'),
@@ -54,4 +66,6 @@ class Command(BaseCommand):
             if was_created:
                 inserted += 1
 
-        self.stdout.write(self.style.SUCCESS(f'Seed complete. Added {inserted} new job(s). Total: {TrackedJob.objects.count()}'))
+        self.stdout.write(
+            self.style.SUCCESS(f'Seed check complete. Added {inserted} new job(s). Total: {TrackedJob.objects.count()}')
+        )

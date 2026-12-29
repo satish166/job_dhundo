@@ -316,8 +316,7 @@
     refreshIcons();
   }
 
-  function closeStartAuthScreen(asGuest = true) {
-    if (asGuest) sessionStorage.setItem('jd_guest_browse', '1');
+  function closeStartAuthScreen() {
     document.getElementById('start-auth-screen')?.classList.add('hidden');
   }
 
@@ -366,7 +365,6 @@
   }
 
   async function onAuthSuccess(toastMsg, isNewAccount = false) {
-    sessionStorage.removeItem('jd_guest_browse');
     document.getElementById('start-auth-screen')?.classList.add('hidden');
     document.getElementById('auth-modal')?.classList.add('hidden');
     toast(toastMsg, 'success');
@@ -1261,7 +1259,7 @@
       const detail = !selected.length
         ? 'Upar se kam se kam ek platform (LinkedIn, Indeed, Naukri, Glassdoor) select karo.'
         : !state.liveKeysConfigured
-          ? 'Live auto-fetch ke liye free SERPAPI_API_KEY (LinkedIn + Indeed + Naukri + Glassdoor) ya RAPIDAPI_JSEARCH_KEY Vercel Env Vars mein add karo — ya koi bhi job post Paste JD se add kar lo.'
+          ? 'Live auto-fetch ke liye free SERPAPI_API_KEY (LinkedIn + Indeed + Naukri + Glassdoor) ya RAPIDAPI_JSEARCH_KEY AWS Lambda Env Vars mein add karo — ya koi bhi job post Paste JD se add kar lo.'
           : 'Alag keyword try karo, location broad rakho (India / Remote), ya baaki platforms select karo.';
       grid.innerHTML = `<div class="col-span-full jd-card p-6 sm:p-10 text-center space-y-3">
         <div class="font-bold">${esc(title)}</div>
@@ -3723,11 +3721,6 @@
 
     document.getElementById('start-mode-login')?.addEventListener('click', () => setStartAuthMode('login'));
     document.getElementById('start-mode-signup')?.addEventListener('click', () => setStartAuthMode('signup'));
-    document.getElementById('btn-explore-guest')?.addEventListener('click', () => {
-      closeStartAuthScreen(true);
-      toast('Guest Mode active — Default public jobs dekh rahe hain.', 'info');
-    });
-    document.getElementById('btn-start-close-x')?.addEventListener('click', () => closeStartAuthScreen(true));
     document.querySelectorAll('[data-toggle-pw]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const inp = document.getElementById(btn.dataset.togglePw);
@@ -3958,15 +3951,20 @@
       await api('/api/auth/logout/', { method: 'POST' });
       state.pendingAuthAction = null;
       state.emailAccount = { connected: false, provider: '', email: '' };
+      state.discovered = [];
+      state.lastRenderedJobs = [];
+      state.sources = [];
+      state.launchers = [];
       state.tracked = [];
       state.counts = {};
       state.messages = [];
       document.getElementById('auth-modal')?.classList.add('hidden');
-      toast('Logged out — ab Guest Mode mein hain.', 'info');
-      await Promise.all([loadStatus(), refreshAuthStatus(), loadProfile(), loadTracker(false), loadWhatsAppQueue()]);
+      renderDiscovered();
+      renderTracker();
+      await Promise.all([loadStatus(), refreshAuthStatus(), loadProfile(), loadWhatsAppQueue()]);
       ensureUserChatSession(true);
-      await loadChatHistory();
-      await searchJobs(null, false, { deep: false });
+      openStartAuthScreen('login');
+      toast('Logged out — aage use karne ke liye Sign In karein.', 'info');
     });
 
     document.getElementById('btn-wa-add-job').addEventListener('click', () => openAddModal());
@@ -4311,7 +4309,6 @@
     refreshIcons();
     await Promise.all([loadStatus(), refreshAuthStatus()]);
     if (state.auth.authenticated) {
-      sessionStorage.removeItem('jd_guest_browse');
       await Promise.all([loadProfile(), loadTracker(false)]);
       const qEl = document.getElementById('search-query');
       if (qEl && !qEl.value.trim() && state.profile?.targetRole) {
@@ -4319,10 +4316,8 @@
       }
       await Promise.all([loadChatHistory(), loadWhatsAppQueue(), searchJobs(null, false, { deep: true })]);
     } else {
-      if (sessionStorage.getItem('jd_guest_browse') !== '1') {
-        openStartAuthScreen('login');
-      }
-      await Promise.all([loadProfile(), loadChatHistory(), loadWhatsAppQueue(), searchJobs(null, false, { deep: false })]);
+      openStartAuthScreen('login');
+      renderDiscovered();
       renderTracker();
     }
     handleIncomingShareParams();

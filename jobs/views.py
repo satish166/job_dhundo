@@ -101,6 +101,7 @@ def _is_dummy_test_row(dedupe_key: str, source: str = '', reason: str = '') -> b
     rsn = str(reason or '').strip().lower()
     return (
         dk in DUMMY_TEST_DEDUPE_KEYS
+        or dk.startswith('dummy-')
         or src == 'manual test'
         or 'execution #17' in rsn
     )
