@@ -576,32 +576,73 @@ html.dark .jd-pop-row.active {
 }
 
 .jd-start-overlay {
-  background:
-    radial-gradient(circle at 18% 15%, var(--jd-hero-glow-1), transparent 44%),
-    radial-gradient(circle at 82% 82%, var(--jd-hero-glow-2), transparent 46%),
-    linear-gradient(155deg, #eef1f9 0%, #f8f9fd 50%, #f2f0fb 100%);
+  background-color: rgba(15, 23, 42, 0.44);
+  background-image:
+    radial-gradient(circle at 18% 15%, var(--jd-hero-glow-1), transparent 46%),
+    radial-gradient(circle at 82% 82%, var(--jd-hero-glow-2), transparent 48%);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
 }
 
 html.dark .jd-start-overlay {
-  background:
-    radial-gradient(circle at 18% 16%, var(--jd-hero-glow-1), transparent 42%),
-    radial-gradient(circle at 82% 84%, var(--jd-hero-glow-2), transparent 45%),
-    linear-gradient(160deg, #06070c 0%, #090c14 55%, #0b0d17 100%);
+  background-color: rgba(3, 5, 13, 0.84);
+  background-image:
+    radial-gradient(circle at 18% 16%, rgba(59, 130, 246, 0.22), transparent 44%),
+    radial-gradient(circle at 82% 84%, rgba(14, 165, 233, 0.16), transparent 46%);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
 }
 
 .jd-modal-backdrop {
-  background: rgba(5, 7, 13, 0.78);
-  backdrop-filter: blur(12px);
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
 }
 
-.jd-auth-grid-bg {
+html.dark .jd-modal-backdrop {
+  background: rgba(3, 5, 13, 0.84);
+}
+
+.jd-auth-grid-bg::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
   background-image: radial-gradient(rgba(100, 116, 139, 0.12) 1px, transparent 1px);
   background-size: 26px 26px;
 }
 
-html.dark .jd-auth-grid-bg {
-  background-image: radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+html.dark .jd-auth-grid-bg::before {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px);
   background-size: 26px 26px;
+}
+
+body:has(#start-auth-screen:not(.hidden)) > .flex.min-h-screen,
+body:has(#start-auth-screen:not(.hidden)) > nav,
+body:has(#start-auth-screen:not(.hidden)) > #jd-fab-cluster,
+body:has(#start-auth-screen:not(.hidden)) > #voice-floating-orb,
+body:has(#start-auth-screen:not(.hidden)) > #assistant-drawer,
+body:has(#auth-modal:not(.hidden)) > .flex.min-h-screen,
+body:has(#auth-modal:not(.hidden)) > nav,
+body:has(#auth-modal:not(.hidden)) > #jd-fab-cluster,
+body:has(#auth-modal:not(.hidden)) > #voice-floating-orb,
+body:has(#auth-modal:not(.hidden)) > #assistant-drawer {
+  filter: blur(18px) brightness(0.80) saturate(110%);
+  transition: filter 0.2s ease;
+}
+
+html.dark body:has(#start-auth-screen:not(.hidden)) > .flex.min-h-screen,
+html.dark body:has(#start-auth-screen:not(.hidden)) > nav,
+html.dark body:has(#start-auth-screen:not(.hidden)) > #jd-fab-cluster,
+html.dark body:has(#start-auth-screen:not(.hidden)) > #voice-floating-orb,
+html.dark body:has(#start-auth-screen:not(.hidden)) > #assistant-drawer,
+html.dark body:has(#auth-modal:not(.hidden)) > .flex.min-h-screen,
+html.dark body:has(#auth-modal:not(.hidden)) > nav,
+html.dark body:has(#auth-modal:not(.hidden)) > #jd-fab-cluster,
+html.dark body:has(#auth-modal:not(.hidden)) > #voice-floating-orb,
+html.dark body:has(#auth-modal:not(.hidden)) > #assistant-drawer {
+  filter: blur(18px) brightness(0.45) saturate(110%);
 }
 
 @keyframes jdFloatSlow {
@@ -620,19 +661,20 @@ html.dark .jd-auth-grid-bg {
 }
 
 .jd-auth-glass-card {
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 25px 60px -18px rgba(15, 23, 42, 0.14);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 32px 80px -16px rgba(15, 23, 42, 0.30);
 }
 
 html.dark .jd-auth-glass-card {
-  background: rgba(14, 18, 29, 0.95);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(15, 21, 38, 0.98);
+  border: 1px solid rgba(129, 140, 248, 0.28);
   box-shadow:
-    0 32px 80px -22px rgba(0, 0, 0, 0.85),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    0 36px 90px -14px rgba(0, 0, 0, 0.92),
+    0 0 50px -14px rgba(99, 102, 241, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
 
 .jd-showcase-card {

@@ -1,32 +1,47 @@
 [
   {
-    "dedupe_key": "digitalxnode|frontend-developer",
-    "title": "Frontend Developer",
-    "company": "DigitalXNode",
-    "job_location": "Remote, India",
-    "apply_url": "https://in.linkedin.com/jobs/view/frontend-developer-remote-jobs-in-india-at-digitalxnode-4499856451",
-    "apply_email": "apply@digitalxnode.com",
-    "apply_phone": "",
-    "source": "LinkedIn",
-    "score": 6,
-    "status": "applied",
-    "reason": "Sent an availability enquiry expressing interest; listing reportedly expired.",
-    "run_date": "2026-12-22",
-    "followup_due": "2026-12-29"
-  },
-  {
-    "dedupe_key": "scalewave|machine-learning-engineer",
-    "title": "Machine Learning Engineer",
-    "company": "Scalewave",
-    "job_location": "Coimbatore, office",
-    "apply_url": "https://in.linkedin.com/jobs/view/machine-learning-engineer-at-scalewave-4495318527",
-    "apply_email": "hr@scalewave.ai",
+    "dedupe_key": "dummy-example-python-analyst",
+    "title": "Junior Python Data Analyst (Sample)",
+    "company": "Acme Analytics Ltd.",
+    "job_location": "Remote",
+    "apply_url": "https://example.com/jobs/python-data-analyst",
+    "apply_email": "careers@example.com",
     "apply_phone": "",
     "source": "LinkedIn",
     "score": 8,
-    "status": "applied",
-    "reason": "Application sent for ML / Quant Research internship; listing title differs.",
-    "run_date": "2026-12-21",
-    "followup_due": "2026-12-28"
+    "status": "found",
+    "reason": "Dummy placeholder listing for local development and UI testing.",
+    "run_date": "2026-01-01",
+    "followup_due": "2026-01-04"
+  },
+  {
+    "dedupe_key": "dummy-example-ai-engineer",
+    "title": "Associate AI Engineer (Sample)",
+    "company": "Example Cloud Systems",
+    "job_location": "Bengaluru (Dummy)",
+    "apply_url": "https://example.org/careers/ai-engineer",
+    "apply_email": "hiring@example.org",
+    "apply_phone": "",
+    "source": "Indeed",
+    "score": 7,
+    "status": "saved",
+    "reason": "Dummy placeholder listing for local development and UI testing.",
+    "run_date": "2026-01-02",
+    "followup_due": "2026-01-05"
+  },
+  {
+    "dedupe_key": "dummy-example-ml-intern",
+    "title": "Machine Learning Intern (Sample)",
+    "company": "Sample Data Works",
+    "job_location": "Hybrid (Dummy)",
+    "apply_url": "https://example.net/openings/ml-intern",
+    "apply_email": "",
+    "apply_phone": "",
+    "source": "Naukri",
+    "score": 7,
+    "status": "found",
+    "reason": "Dummy placeholder listing for local development and UI testing.",
+    "run_date": "2026-01-03",
+    "followup_due": "2026-01-06"
   }
-] 
+]
