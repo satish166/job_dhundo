@@ -62,6 +62,7 @@ def strip_html(raw: str | None) -> str:
         text = re.sub(r'<script[\s\S]*?</script>', ' ', text, flags=re.I)
         text = re.sub(r'<[^>]+>', ' ', text)
     text = html.unescape(text).replace('\xa0', ' ')
+    text = re.sub(r'[\u200b-\u200f\u202a-\u202e\ufeff]+', '', text)
     return re.sub(r'\s+', ' ', text).strip()
 
 
@@ -118,15 +119,46 @@ def sanitize_apply_email(raw_email: str | None, exclude_emails: set[str] | None 
     blocked = {x.strip().lower() for x in (exclude_emails or set()) if str(x or '').strip()}
     if e in blocked:
         return ''
+    local_part, domain_part = e.split('@', 1)
+    if re.search(r'\.(?:svg|png|jpe?g|gif|webp|ico|avif|woff2?|ttf|eot|css|js|map|json|xml|pdf|zip|gz|tar|mp[34]|mov|avi|apk|exe|dmg)$', domain_part, re.I):
+        return ''
+    if re.match(r'^(?:1x|2x|3x|4x)(?:[-.]|$)', domain_part, re.I):
+        return ''
     if re.search(
-        r'^(no-?reply|donotreply|do-not-reply|mailer-daemon|postmaster|bounce|notifications?|jobalerts?|alerts?|newsletters?|unsubscribe|support|privacy|abuse)@'
-        r'|@(?:em\.|m\.|mail\.)?(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|monsterindia|jooble)\.'
-        r'|(example\.com|sentry\.io|wixpress|schema\.org)',
-        e,
+        r'(no[-_.]?reply|donot[-_.]?reply|do[-_.]?not[-_.]?reply|noreply|mailer[-_.]?daemon|postmaster'
+        r'|bounce|unsubscribe|opt[-_.]?out|auto[-_.]?reply|automated|notifications?'
+        r'|invitations?|messages[-_.]?noreply|connections?'
+        r'|customer[-_.]?support|customer[-_.]?care|helpdesk|servicedesk|^support$|^sales$|^billing$|^legal$|^compliance$|^dpo$'
+        r'|job[-_.]?alerts?|alerts?(?:[-_.]|$)|digest|newsletter|bulletin|daemon|grievance'
+        r'|privacy|abuse|security|feedback|webmaster|hostmaster)',
+        local_part,
+        re.I,
+    ):
+        return ''
+    if re.search(r'(?:^|\.)(?:alerts?|notify|notifications?|updates?|bounce|mailer|newsletter|digest)\.', domain_part, re.I):
+        return ''
+    if re.search(
+        r'(?:^|\.)(?:linkedin|indeed|naukri|glassdoor|internshala|wellfound|angel|cutshort|instahyre'
+        r'|foundit|monsterindia|monster|shine|hirist|jooble|apna|timesjobs|ziprecruiter|workindia'
+        r'|simplyhired|dice|careerbuilder|remotive|remoteok|jobicy|arbeitnow|himalayas|weworkremotely)\.(?:com|in|co|io|org|net|de|ai|tech|jobs)$'
+        r'|(?:^|\.)(?:sendgrid\.net|amazonses\.com|mailgun\.org|mandrillapp\.com|postmarkapp\.com|sparkpostmail\.com'
+        r'|hubspotemail\.net|mktomail\.com|greenhouse-mail\.io|smartrecruiters\.com|myworkdayjobs\.com'
+        r'|icims\.com|taleo\.net|workablemail\.com|bamboohr\.com|applytojob\.com|jobvite\.com'
+        r'|duckduckgo\.com|bing\.com|google\.com|yahoo\.com|cloudflare\.com'
+        r'|example\.com|example\.org|example\.net|sentry\.io|wixpress\.com|schema\.org)$',
+        domain_part,
         re.I,
     ):
         return ''
     return e
+
+
+def extract_mailto_emails(html_text: str, exclude_emails: set[str] | None = None) -> list[str]:
+    if not html_text:
+        return []
+    found = re.findall(r'href=["\']mailto:([^"\'\s<>?]+)', html_text, flags=re.I)
+    cleaned = [sanitize_apply_email(e, exclude_emails=exclude_emails) for e in found]
+    return list(dict.fromkeys(e for e in cleaned if e))
 
 
 def extract_emails(text: str, exclude_emails: set[str] | None = None) -> list[str]:

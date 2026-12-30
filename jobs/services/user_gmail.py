@@ -13,6 +13,7 @@ import imaplib
 import re
 import secrets
 import smtplib
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone as dt_timezone
 from email.header import decode_header
@@ -29,6 +30,7 @@ from jobs.services.platforms import PLATFORM_META
 from jobs.services.utils import (
     compute_match_score,
     extract_emails,
+    extract_mailto_emails,
     extract_phones,
     extract_urls,
     make_dedupe_key,
@@ -39,50 +41,134 @@ from jobs.services.utils import (
 
 GMAIL_SCOPES = 'openid email profile https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send'
 JOB_EMAIL_KEYWORDS = (
-    'job',
+    'job alert',
+    'jobs for',
+    'recommended jobs',
+    'new jobs',
+    'job opening',
+    'job vacancy',
+    'vacancies',
+    'we are hiring',
+    'is hiring',
     'hiring',
-    'vacancy',
-    'opening',
+    'apply now',
+    'job description',
+    'recruiter',
+    'talent acquisition',
+    'interview',
+    'shortlisted',
     'developer',
     'engineer',
     'analyst',
+    'internship',
     'intern',
-    'resume',
-    'interview',
-    'recruiter',
-    'linkedin',
-    'naukri',
-    'indeed',
-    'glassdoor',
-    'internshala',
-    'wellfound',
-    'cutshort',
-    'instahyre',
-    'foundit',
-    'career',
+    'role',
     'position',
+    'career',
     'opportunity',
 )
 SKIP_URL_PATTERNS = re.compile(
-    r'(unsubscribe|opt[-_]?out|preferences|privacy|terms|settings|manage[-_]?alerts|help\.|support\.|accounts\.google|mailto:|tel:|doubleclick|facebook\.com|instagram\.com|twitter\.com|x\.com|youtube\.com|play\.google\.com|apps\.apple\.com|\.(png|jpg|jpeg|gif|svg|css|js)(\?|$))',
+    r'(unsubscribe|opt[-_]?out|preferences|privacy|terms|settings|manage[-_]?alerts|help\.|support\.|accounts\.google|mailto:|tel:|doubleclick|facebook\.com|instagram\.com|twitter\.com|x\.com|youtube\.com|play\.google\.com|apps\.apple\.com'
+    r'|linkedin\.com/(?:comm/)?(?:mynetwork|messaging|feed|pulse|learning|premium|notifications|in/|company/[^/]+/life|jobs/search|posts/)'
+    r'|indeed\.com/(?:prefs|help|support|survey|company/[^/]+/reviews|cmp/)'
+    r'|glassdoor\.(?:com|co\.in)/(?:Community|Bowl|Reviews|Salary|Overview|mz-survey)'
+    r'|foundit\.in/(?:privacy|terms|update-profile|preferences)'
+    r'|/mynetwork|/messaging|/profile/view|/unsubscribe|/pause-emails|\.(png|jpg|jpeg|gif|svg|css|js)(\?|$))',
     re.I,
 )
 PREFERRED_JOB_DOMAINS = (
-    'linkedin.com/jobs',
-    'linkedin.com/comm/jobs',
-    'naukri.com',
-    'indeed.com',
-    'glassdoor',
-    'internshala.com',
-    'wellfound.com',
-    'cutshort.io',
-    'instahyre.com',
-    'foundit.in',
+    'linkedin.com/jobs/view',
+    'linkedin.com/comm/jobs/view',
+    'naukri.com/job-listings',
+    'naukri.com/jobs/',
+    'indeed.com/viewjob',
+    'indeed.com/rc/clk',
+    'indeed.com/pagead/clk',
+    'glassdoor.com/job-listing',
+    'glassdoor.co.in/job-listing',
+    'glassdoor.com/partner/jobListing',
+    'glassdoor.co.in/partner/jobListing',
+    'internshala.com/internship',
+    'wellfound.com/jobs',
+    'cutshort.io/job',
+    'instahyre.com/candidate/opportunities',
+    'foundit.in/job/',
     'boards.greenhouse.io',
+    'job-boards.greenhouse.io',
     'jobs.lever.co',
     'jobs.ashbyhq.com',
 )
-NOREPLY_HINTS = ('noreply', 'no-reply', 'donotreply', 'do-not-reply', 'mailer-daemon', 'notification', 'alerts-noreply')
+NOREPLY_HINTS = (
+    'noreply', 'no-reply', 'donotreply', 'do-not-reply', 'do_not_reply',
+    'mailer-daemon', 'notification', 'alerts', 'jobalert', 'digest',
+    'newsletter', 'bounce', 'invitations', 'messages-noreply',
+)
+NON_JOB_SENDER_PREFIXES = (
+    'invitations@',
+    'messages-noreply@',
+    'connections@',
+    'groups-noreply@',
+    'editors-noreply@',
+    'newsletters-noreply@',
+    'updates-noreply@',
+    'security-noreply@',
+    'billing@',
+    'receipts@',
+)
+NON_JOB_FOOTER_ANCHORS = re.compile(
+    r'^(?:help\s*cent(?:re|er)|pause\s+these\s+emails|edit\s+profile|confirm\s+your\s+details'
+    r'|privacy\s+notice|privacy\s+policy|terms\s+of\s+use|terms\s*&\s*conditions'
+    r'|this\s+is\s+a\s+bad\s+match|good\s+match|bad\s+match|add\s+pay|view\s+more\s+posts'
+    r'|manage\s+alerts?|unsubscribe|preferences|settings|see\s+all\s+jobs|view\s+all\s+jobs'
+    r'|still|more\s+jobs|view\s+job|apply\s+now|learn\s+more'
+    r'|glassdoor|indeed|linkedin|naukri|foundit|frontend\s+jobs|backend\s+jobs|software\s+jobs)$',
+    re.I,
+)
+NON_JOB_SOCIAL_RE = re.compile(
+    r'('
+    r'accepted your invitation|explore (?:their|his|her) network|just messaged you|sent you a message|new message from'
+    r'|wants to connect|invitation to connect|join my network|add you to (?:my|their) network'
+    r'|who viewed your profile|viewed your profile|appeared in \d+ search|work anniversary|happy birthday'
+    r'|congratulate .+ on|endorsed you|new endorsement|people you may know|commented on your|liked your post|reacted to your'
+    r'|your posts? got|impressions (?:last week|on your)|new connection|verify your email|security alert|sign-in attempt'
+    r'|password reset|one-time password|\botp\b|payment receipt|invoice for|order confirmed|welcome to linkedin'
+    r'|\d+\s+comments?\b|yay or nay|beyond lead generation'
+    r'|view your candidate status|you are a \d+% match|your cv is in high demand'
+    r'|^new jobs in .+\. apply now\.?$|^a new company \(.+\) is hiring;?$'
+    r')',
+    re.I,
+)
+PORTAL_HOSTS = ('linkedin.com', 'naukri.com', 'glassdoor.', 'indeed.', 'foundit.in', 'internshala.com')
+
+
+def _clean_invisible_text(text: str = '') -> str:
+    norm = unicodedata.normalize('NFKC', str(text or ''))
+    norm = re.sub(r'[\u200b-\u200f\u202a-\u202e\ufeff]+', ' ', norm)
+    return re.sub(r'\s+', ' ', norm).strip()
+
+
+def is_non_job_social_row(title: str = '', company: str = '', reason: str = '', apply_url: str = '') -> bool:
+    """Detect stored social-network, community, or email-footer items mistaken for job posts."""
+    clean_title = _clean_invisible_text(title)
+    if len(clean_title) <= 5 or NON_JOB_FOOTER_ANCHORS.match(clean_title):
+        return True
+    if NON_JOB_SOCIAL_RE.search(clean_title):
+        return True
+    blob = _clean_invisible_text(f'{title} {company} {reason}').lower()
+    if NON_JOB_SOCIAL_RE.search(blob):
+        return True
+    if any(p in blob for p in ('from: invitations@', 'from: messages-noreply@', 'from: connections@', 'from: groups-noreply@')):
+        return True
+    u = str(apply_url or '').lower()
+    if 'linkedin.com' in u and any(seg in u for seg in ('/mynetwork', '/messaging', '/notifications', '/feed/', '/in/', '/pulse/')) and '/jobs' not in u:
+        return True
+    if 'glassdoor.' in u and any(seg in u for seg in ('/community', '/bowl', '/reviews')) and 'job-listing' not in u and 'joblisting' not in u:
+        return True
+    if 'indeed.' in u and any(seg in u for seg in ('/prefs', '/help', '/support', '/survey')) and 'viewjob' not in u and 'rc/clk' not in u:
+        return True
+    if 'foundit.in' in u and any(seg in u for seg in ('/privacy', '/terms', '/update-profile')):
+        return True
+    return False
 
 
 def _cipher_keys() -> tuple[bytes, bytes]:
@@ -434,25 +520,68 @@ def parse_job_alert_email(
     clean_plain = (plain_text or '').strip()
     if not clean_plain and html_text:
         clean_plain = strip_html(html_text)
-    combined_lower = f'{sender} {subject} {clean_plain[:2000]}'.lower()
-    if not any(kw in combined_lower for kw in JOB_EMAIL_KEYWORDS):
+    if any(sender_addr.startswith(p) for p in NON_JOB_SENDER_PREFIXES):
+        return []
+    head_text = f'{subject} {clean_plain[:500]}'
+    explicit_hiring_subj = bool(re.search(r'\b(job\s*alerts?|recommended\s+jobs?|jobs?\s+for|new\s+jobs?|we\s+are\s+hiring|is\s+hiring|job\s+opening|job\s+vacancy|interview\s+invite)\b', subject or '', re.I))
+    if NON_JOB_SOCIAL_RE.search(head_text) and not explicit_hiring_subj:
         return []
 
     links_with_titles = _extract_job_links_with_titles(html_text, clean_plain)
     urls_only = [u for u, _ in links_with_titles]
+    has_job_url = any(any(dom in u.lower() for dom in PREFERRED_JOB_DOMAINS) for u in urls_only)
+    combined_lower = f'{subject} {clean_plain[:2000]}'.lower()
+    has_job_kw = any(re.search(rf'\b{re.escape(kw)}\b', combined_lower) for kw in JOB_EMAIL_KEYWORDS)
+    if not has_job_kw and not has_job_url:
+        return []
+
+    is_portal_sender = any(h in sender_addr for h in PORTAL_HOSTS)
+    is_job_alert_sender = any(t in sender_addr for t in ('jobalert', 'job-alert', 'jobs-noreply', 'jobs-listings', 'alerts@naukri', 'alerts.foundit'))
+    if is_portal_sender and not (is_job_alert_sender or has_job_url or explicit_hiring_subj):
+        return []
+
     source_label = _infer_email_platform_name(sender, subject, clean_plain, urls_only)
 
+    html_plain = strip_html(html_text) if html_text else ''
+    searchable_plain = f'{clean_plain}\n{html_plain}'.strip()
+
     exclude_emails = {e for e in [(user_email or '').strip().lower()] if e}
-    if any(hint in sender_addr for hint in NOREPLY_HINTS):
+    if sender_addr and (any(hint in sender_addr for hint in NOREPLY_HINTS) or not sanitize_apply_email(sender_addr, exclude_emails=exclude_emails)):
         exclude_emails.add(sender_addr)
 
-    found_emails = extract_emails(f'{sender_addr if sender_addr not in exclude_emails else ""} {clean_plain}', exclude_emails=exclude_emails)
-    apply_email = sanitize_apply_email(
-        found_emails[0] if found_emails else ('' if sender_addr in exclude_emails else sender_addr),
+    mailto_emails = extract_mailto_emails(html_text, exclude_emails=exclude_emails)
+    text_emails = extract_emails(
+        f'{sender_addr if sender_addr and sender_addr not in exclude_emails else ""}\n{searchable_plain}',
         exclude_emails=exclude_emails,
     )
-    phones = extract_phones(clean_plain[:4000])
+    found_emails = list(dict.fromkeys([*mailto_emails, *text_emails]))
+    apply_email = sanitize_apply_email(
+        found_emails[0] if found_emails else '',
+        exclude_emails=exclude_emails,
+    )
+    phones = extract_phones(searchable_plain[:5000])
     apply_phone = phones[0] if phones else ''
+
+    def _match_digest_email(company_name: str, title_text: str) -> str:
+        if not found_emails:
+            return ''
+        if len(found_emails) == 1 and not any(d in sender_addr for d in ('linkedin.', 'naukri.', 'indeed.', 'glassdoor.', 'foundit.', 'internshala.', 'shine.')):
+            return found_emails[0]
+        comp_tokens = [t for t in re.split(r'[^a-z0-9]+', (company_name or '').lower()) if len(t) >= 3 and t not in {'hiring', 'company', 'india', 'private', 'limited', 'ltd', 'pvt'}]
+        for em in found_emails:
+            dom = em.split('@')[-1].split('.')[0]
+            if dom and len(dom) >= 3 and any(tok in dom or dom in tok for tok in comp_tokens):
+                return em
+        low_blob = searchable_plain.lower()
+        for probe in (title_text.lower(), company_name.lower()):
+            if probe and len(probe) >= 4:
+                pos = low_blob.find(probe)
+                if pos != -1:
+                    window = searchable_plain[max(0, pos - 24):min(len(searchable_plain), pos + len(probe) + 220)]
+                    local_hits = extract_emails(window, exclude_emails=exclude_emails)
+                    if local_hits:
+                        return local_hits[0]
+        return ''
 
     # Detect location hints in email
     loc_match = re.search(
@@ -473,18 +602,21 @@ def parse_job_alert_email(
     digest_items = [
         (u, t) for u, t in links_with_titles
         if any(dom in u.lower() for dom in PREFERRED_JOB_DOMAINS) and 5 <= len(t) <= 100
-        and not any(bad in t.lower() for bad in ('view all', 'see more', 'unsubscribe', 'apply now', 'view job', 'click here', 'manage alert'))
+        and not NON_JOB_SOCIAL_RE.search(t)
+        and not NON_JOB_FOOTER_ANCHORS.match(t.strip())
+        and not any(bad in t.lower() for bad in ('view all', 'see more', 'unsubscribe', 'apply now', 'view job', 'click here', 'manage alert', 'explore their network', 'just messaged', 'accept', 'view profile', 'pause these emails', 'bad match', 'help centre'))
     ][:5]
 
     snippet = re.sub(r'\s+', ' ', clean_plain)[:240]
     from_prefix = f'From: {sender_addr} · ' if sender_addr else ''
 
     rows: list[dict] = []
-    if digest_items:
+    if len(digest_items) >= 2:
         for url, anchor_title in digest_items:
             t_clean, c_clean = _clean_subject_title(anchor_title)
             title = t_clean or fallback_title
             company = c_clean or fallback_company
+            item_email = _match_digest_email(company, title)
             score, _ = _score_candidate(title, company, job_location, clean_plain, profile)
             rows.append({
                 'dedupe_key': make_dedupe_key(company, title),
@@ -492,15 +624,36 @@ def parse_job_alert_email(
                 'company': company[:160],
                 'job_location': job_location[:180],
                 'apply_url': url,
-                'apply_email': apply_email,
+                'apply_email': item_email,
                 'apply_phone': apply_phone,
                 'source': source_label[:80],
                 'score': score,
                 'reason': f'{from_prefix}{snippet}'[:600],
                 'run_date': (received_iso or today_ist())[:10],
             })
+    elif digest_items:
+        url, anchor_title = digest_items[0]
+        t_clean, c_clean = _clean_subject_title(anchor_title)
+        title = t_clean or fallback_title
+        company = c_clean or fallback_company
+        score, _ = _score_candidate(title, company, job_location, clean_plain, profile)
+        rows.append({
+            'dedupe_key': make_dedupe_key(company, title),
+            'title': title[:200],
+            'company': company[:160],
+            'job_location': job_location[:180],
+            'apply_url': url,
+            'apply_email': apply_email,
+            'apply_phone': apply_phone,
+            'source': source_label[:80],
+            'score': score,
+            'reason': f'{from_prefix}{snippet}'[:600],
+            'run_date': (received_iso or today_ist())[:10],
+        })
     else:
         primary_url = urls_only[0] if urls_only else ''
+        if is_non_job_social_row(fallback_title, fallback_company, f'{from_prefix}{snippet}', primary_url):
+            return []
         if not primary_url and not apply_email and not apply_phone:
             return []
         score, _ = _score_candidate(fallback_title, fallback_company, job_location, clean_plain, profile)
@@ -529,8 +682,12 @@ def _upsert_parsed_email_jobs(user, parsed_rows: list[dict]) -> list[dict]:
             continue
         seen_dk.add(dk.lower())
         existing = TrackedJob.objects.filter(owner=user, dedupe_key=dk).first()
+        user_excl = {user.email.strip().lower()} if (user and user.email) else set()
         if existing:
             changed = False
+            if existing.apply_email and not sanitize_apply_email(existing.apply_email, exclude_emails=user_excl):
+                existing.apply_email = str(r.get('apply_email') or '').strip()[:200]
+                changed = True
             for field in ('apply_url', 'apply_email', 'apply_phone'):
                 val = str(r.get(field) or '').strip()
                 if val and not getattr(existing, field):
@@ -567,7 +724,7 @@ def _fetch_gmail_api_messages(access_token: str, max_messages: int) -> list[dict
         'https://gmail.googleapis.com/gmail/v1/users/me/messages',
         headers={'Authorization': f'Bearer {access_token}'},
         params={
-            'q': '(job OR hiring OR vacancy OR linkedin OR naukri OR indeed OR glassdoor OR internshala OR recruiter OR interview) newer_than:21d',
+            'q': '(("job alert" OR "jobs for" OR "recommended jobs" OR "we are hiring" OR "is hiring" OR "job opening" OR "job vacancy" OR "interview" OR "recruiter" OR "apply now" OR from:jobalerts-noreply@linkedin.com OR from:jobs-noreply@linkedin.com) -("accepted your invitation" OR "just messaged you" OR "explore their network" OR "viewed your profile")) newer_than:21d',
             'maxResults': min(30, max(5, max_messages)),
         },
         timeout=15,
@@ -690,6 +847,10 @@ def sync_user_gmail_jobs(account: UserEmailAccount, profile: dict, max_messages:
         account.save(update_fields=['last_error', 'updated_at'])
         raise
 
+    # Purge any previously synced non-job LinkedIn social notifications still sitting in saved state
+    for stale in TrackedJob.objects.filter(owner=account.user, status='saved'):
+        if is_non_job_social_row(stale.title, stale.company, stale.reason, stale.apply_url):
+            stale.delete()
     saved = _upsert_parsed_email_jobs(account.user, parsed_jobs)
     account.last_synced_at = timezone.now()
     account.last_sync_count = len(saved)

@@ -24,6 +24,8 @@
     profile: {},
     discovered: [],
     lastRenderedJobs: [],
+    lastAssistantJobs: [],
+    pendingEmailDraft: null,
     lastQuery: '',
     liveKeysConfigured: false,
     cached: false,
@@ -742,16 +744,19 @@
 
   function extractSenderEmail(job) {
     if (!job) return '';
-    if (job.sender_email) return String(job.sender_email).trim().toLowerCase();
+    if (job.sender_email) return safeApplyEmail(job.sender_email);
     const hay = `${job.reason || ''} ${job.description || ''}`;
     const m = hay.match(/(?:^|[\s·])from:\s*([^\s@·]+@[^\s@·]+\.[^\s·,;]+)/i);
-    return m ? m[1].trim().toLowerCase() : '';
+    return m ? safeApplyEmail(m[1]) : '';
   }
 
   function formatDisplayReason(job) {
-    const raw = String(job?.description || job?.reason || '').trim();
+    let raw = String(job?.description || job?.reason || '').trim();
     if (!raw) return 'Open listing to review full details.';
-    if (/^auto-imported from(?: official)? gmail job alert$/i.test(raw)) {
+    raw = raw.replace(/^(?:From:\s*([^\s@\u00b7]+@[^\s@\u00b7,;]+)\s*[\u00b7]?\s*)+/i, (_, em) => (
+      safeApplyEmail(em) ? `From: ${safeApplyEmail(em)} · ` : ''
+    )).trim();
+    if (!raw || /^auto-imported from(?: official)? gmail job alert$/i.test(raw)) {
       const se = extractSenderEmail(job);
       return se ? `From: ${se}` : `${job?.source || 'Gmail'} job alert`;
     }
@@ -809,8 +814,9 @@
     return getCombinedJobPool().filter((j) => jobPlatformKey(j) === key).length;
   }
 
-  function saveSelectedPlatforms(list) {
-    state.selectedPlatforms = list.filter((k) => CORE_PLATFORMS.includes(k));
+  function saveSelectedPlatforms(list = state.selectedPlatforms) {
+    const safeList = Array.isArray(list) ? list : [...CORE_PLATFORMS];
+    state.selectedPlatforms = safeList.filter((k) => CORE_PLATFORMS.includes(k));
     try {
       localStorage.setItem('jd_selected_platforms_v2', JSON.stringify(state.selectedPlatforms));
     } catch (_) {}
@@ -1238,7 +1244,7 @@
           const inp = document.getElementById('search-query');
           if (inp) inp.value = '';
           state.selectedPlatforms = [...CORE_PLATFORMS];
-          saveSelectedPlatforms();
+          saveSelectedPlatforms(state.selectedPlatforms);
           renderLaunchers();
           if (hadQuery) {
             searchJobs();
@@ -1351,6 +1357,11 @@
             <button data-action="mail" data-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2 py-1.5 rounded-lg border hover:border-indigo-400 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
               <i data-lucide="mail" class="w-3 h-3"></i> Mail
             </button>
+            ${(!safeApplyEmail(j.apply_email) || !j.apply_phone) ? `
+              <button data-action="find-contact" data-key="${esc(j.dedupe_key)}" title="Search company website &amp; web for real HR email/phone" class="text-xs font-semibold px-2 py-1.5 rounded-lg border border-sky-400/60 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition inline-flex items-center gap-1">
+                <i data-lucide="search" class="w-3 h-3"></i> Find HR
+              </button>
+            ` : ''}
             <button data-action="match" data-key="${esc(j.dedupe_key)}" title="ATS Resume Match & Cover Letter" class="text-xs font-semibold px-2 py-1.5 rounded-lg border hover:border-indigo-400 transition inline-flex items-center gap-1" style="border-color: var(--jd-border)">
               <i data-lucide="sparkles" class="w-3 h-3 text-indigo-500"></i> Match
             </button>
@@ -1387,6 +1398,12 @@
       btn.addEventListener('click', () => {
         const job = state.lastRenderedJobs.find((x) => x.dedupe_key === btn.dataset.key);
         if (job) openApplyModal(job);
+      });
+    });
+    grid.querySelectorAll('[data-action="find-contact"]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const job = state.lastRenderedJobs.find((x) => x.dedupe_key === btn.dataset.key);
+        if (job) await findJobContact(job, btn);
       });
     });
     grid.querySelectorAll('[data-action="match"]').forEach((btn) => {
@@ -1474,7 +1491,7 @@
           apply_url: job.apply_url || '',
           apply_email: job.apply_email || '',
           apply_phone: job.apply_phone || '',
-          source: job.source || 'Job Dhundo Web',
+          source: job.source || 'UniJobHub Web',
           score: job.score || 0,
           status,
           reason: job.reason || (job.matchedSkills?.length ? `Matched: ${job.matchedSkills.join(', ')}` : ''),
@@ -1585,7 +1602,7 @@
               ${j.apply_phone ? `<span class="text-emerald-600 dark:text-emerald-400 font-semibold">📱 ${esc(j.apply_phone)}</span>` : '<span class="text-amber-600 dark:text-amber-400">No phone yet</span>'}
               ${j.followup_due ? `<span>Follow-up: ${esc(j.followup_due)}</span>` : ''}
             </div>
-            ${j.reason && !/^auto-imported from(?: official)? gmail job alert$/i.test(String(j.reason).trim()) ? `<p class="text-xs jd-muted">${esc(j.reason)}</p>` : ''}
+            ${formatDisplayReason(j) ? `<p class="text-xs jd-muted">${esc(formatDisplayReason(j))}</p>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
             <select data-status-key="${esc(j.dedupe_key)}" class="jd-input rounded-lg px-2.5 py-1.5 text-xs font-semibold">
@@ -1596,6 +1613,7 @@
             <button data-match-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-indigo-400 inline-flex items-center gap-1" style="border-color: var(--jd-border)"><i data-lucide="sparkles" class="w-3 h-3 text-indigo-500"></i> Match</button>
             <button data-mock-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-emerald-500 inline-flex items-center gap-1" style="border-color: var(--jd-border)"><i data-lucide="headset" class="w-3 h-3 text-emerald-600"></i> Mock</button>
             <button data-edit-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-indigo-400" style="border-color: var(--jd-border)">Edit / #</button>
+            ${(!safeApplyEmail(j.apply_email) || !j.apply_phone) ? `<button data-find-key="${esc(j.dedupe_key)}" title="Search company website &amp; web for HR contact" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-sky-400/60 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 inline-flex items-center gap-1"><i data-lucide="search" class="w-3 h-3"></i> Find HR</button>` : ''}
             <button data-mail-key="${esc(j.dedupe_key)}" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border hover:border-indigo-400" style="border-color: var(--jd-border)">Mail</button>
             ${safeUrl(j.apply_url) ? `<a href="${esc(safeUrl(j.apply_url))}" target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg border jd-muted hover:text-indigo-500" style="border-color: var(--jd-border)"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}
             <button data-del-key="${esc(j.dedupe_key)}" title="Delete" class="p-1.5 rounded-lg border jd-muted hover:text-rose-500" style="border-color: var(--jd-border)"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
@@ -1632,6 +1650,12 @@
       btn.addEventListener('click', () => {
         const job = state.tracked.find((x) => x.dedupe_key === btn.dataset.mailKey);
         if (job) openApplyModal(job);
+      });
+    });
+    container.querySelectorAll('[data-find-key]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const job = state.tracked.find((x) => x.dedupe_key === btn.dataset.findKey);
+        if (job) await findJobContact(job, btn);
       });
     });
     container.querySelectorAll('[data-del-key]').forEach((btn) => {
@@ -1801,10 +1825,26 @@
   }
 
   // --- Assistant ---
+  function extractAssistantJobsFromMessages(messages) {
+    for (let i = (messages || []).length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (!m || m.role !== 'assistant' || !Array.isArray(m.cards)) continue;
+      for (let c = 0; c < m.cards.length; c += 1) {
+        const card = m.cards[c];
+        if (card?.type === 'job_picks' && Array.isArray(card.jobs) && card.jobs.length) {
+          return card.jobs;
+        }
+      }
+    }
+    return [];
+  }
+
   async function loadChatHistory() {
     ensureUserChatSession(false);
     const data = await api(`/api/assistant/chat/?sessionId=${encodeURIComponent(state.sessionId)}`);
     state.messages = data.messages || [];
+    state.pendingEmailDraft = null;
+    state.lastAssistantJobs = extractAssistantJobsFromMessages(state.messages);
     if (!state.messages.length) {
       const greetingName = state.auth.authenticated
         ? (state.profile?.fullName || state.auth.username || 'Friend')
@@ -1818,7 +1858,7 @@
         id: 'welcome-' + state.sessionId,
         role: 'assistant',
         source: (state.auth.isOwner && state.status.n8nConfigured) ? 'n8n' : 'local',
-        content: `Hi **${greetingName}**! Main tumhara **Job Dhundo AI Career Assistant** hoon.${mailNote}\n\nYeh try karo:\n- *"Python Developer jobs dhundo"*\n- *"Best job apply karo mere behalf pe"*\n- *"Job list me jiska number ho usko WhatsApp msg bhejo"*\n- *"Mere saved jobs aur follow-ups dikhao"*`,
+        content: `Hi **${greetingName}**! Main tumhara **UniJobHub AI Career Assistant** hoon.${mailNote}\n\nYeh try karo:\n- *"Python Developer jobs dhundo"*\n- *"Best job apply karo mere behalf pe"*\n- *"Job list me jiska number ho usko WhatsApp msg bhejo"*\n- *"Mere saved jobs aur follow-ups dikhao"*`,
         cards: [],
       }];
     }
@@ -1875,6 +1915,15 @@
                 </div>
               </div>`;
             }).join('')}
+          </div>
+        `;
+      }
+      if (card.type === 'action_button') {
+        return `
+          <div class="mt-2.5">
+            <button type="button" data-card-action="${esc(card.action)}" class="jd-btn-primary px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm">
+              ${esc(card.label || 'Open Action')}
+            </button>
           </div>
         `;
       }
@@ -1944,6 +1993,13 @@
         if (card) openApplyModal({ ...card.job, apply_email: card.to || card.job?.apply_email }, card.subject, card.body);
       });
     });
+    el.querySelectorAll('[data-card-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.cardAction === 'upload_resume') {
+          triggerAssistantResumePicker();
+        }
+      });
+    });
   }
 
   function renderMessages() {
@@ -2007,21 +2063,59 @@
     renderMessages();
 
     try {
-      const ctxPool = state.lastRenderedJobs.length ? state.lastRenderedJobs : getCombinedJobPool();
+      const primaryPool = state.activeTab === 'discover' && state.lastRenderedJobs.length
+        ? [...state.lastRenderedJobs, ...state.lastAssistantJobs, ...getCombinedJobPool()]
+        : [...state.lastAssistantJobs, ...state.lastRenderedJobs, ...getCombinedJobPool()];
+      const seenKeys = new Set();
+      const ctxPool = [];
+      for (const item of primaryPool) {
+        if (!item) continue;
+        const k = String(item.dedupe_key || item.id || `${item.title || ''}|${item.company || ''}`).toLowerCase();
+        if (!k || seenKeys.has(k)) continue;
+        seenKeys.add(k);
+        ctxPool.push(item);
+        if (ctxPool.length >= 45) break;
+      }
       const data = await api('/api/assistant/chat/', {
         method: 'POST',
         body: JSON.stringify({
           message,
           sessionId: state.sessionId,
-          contextJobs: ctxPool.slice(0, 15),
+          contextJobs: ctxPool,
         }),
       });
       state.messages = state.messages.filter((m) => m.id !== 'tmp-a');
       state.messages.push(data.assistantMessage);
+      const msgCards = Array.isArray(data.assistantMessage?.cards) ? data.assistantMessage.cards : [];
+      const cardJobs = msgCards.flatMap((c) => (c?.type === 'job_picks' && Array.isArray(c.jobs) ? c.jobs : []));
+      if (cardJobs.length) state.lastAssistantJobs = cardJobs;
+      const draftCard = msgCards.find((c) => c?.type === 'email_draft');
+      if (draftCard) {
+        state.pendingEmailDraft = {
+          to: draftCard.to || '',
+          subject: draftCard.subject || '',
+          body: draftCard.body || '',
+          job: draftCard.job || {},
+        };
+      } else {
+        state.pendingEmailDraft = null;
+      }
       renderMessages();
       const shouldSwitchToDiscover = Boolean(data.clientAction?.switchTab);
       if (data.clientAction?.type === 'require_auth') {
         requireAuth(data.clientAction.message || 'Is action ke liye Login ya Register karein.');
+      } else if (data.clientAction?.type === 'open_resume_picker') {
+        triggerAssistantResumePicker({ silentGuard: true });
+      } else if (data.clientAction?.type === 'open_apply_modal' && data.clientAction?.job) {
+        const ca = data.clientAction;
+        openApplyModal(
+          { ...ca.job, apply_email: ca.to || ca.job.apply_email || '' },
+          ca.subject,
+          ca.body,
+        );
+        if (ca.focusTo) {
+          setTimeout(() => document.getElementById('apply-to')?.focus(), 80);
+        }
       } else if (data.clientAction?.type === 'sync_gmail') {
         await loadTracker(false);
         await searchJobs();
@@ -2633,6 +2727,50 @@
       voice.pendingAction = null;
     }
 
+    // 0B. Pending email draft confirmation via chat ("confirm send" / "haan bhej do")
+    if (state.pendingEmailDraft) {
+      const isConfirmSend = /^(?:(?:haan|han|haa|yes|yeah|ok|okay|pakka)\s+)?(?:confirm(?:\s*(?:and\s*)?send)?|send(?:\s*(?:it|karo|krdo|kardo|kar\s*do|mail|email))?|bhej(?:\s*do)?|mail\s*bhej(?:\s*do)?|email\s*bhej(?:\s*do)?)(?:\s+(?:please|pls))?[!.\s]*$/i.test(lower);
+      if (isConfirmSend) {
+        const pendingDraft = state.pendingEmailDraft;
+        if (!pendingDraft.to || !pendingDraft.to.includes('@')) {
+          openApplyModal({ ...(pendingDraft.job || {}), apply_email: '' }, pendingDraft.subject, pendingDraft.body);
+          setTimeout(() => document.getElementById('apply-to')?.focus(), 80);
+          return ok('Is job par recruiter email (`To`) abhi khaali hai — khule hue modal mein HR email daal kar **Confirm & Send Gmail** dabao (ya Official Apply Portal use karo).');
+        }
+        state.pendingEmailDraft = null;
+        try {
+          const res = await api('/api/apply/email/', {
+            method: 'POST',
+            body: JSON.stringify({
+              to: pendingDraft.to,
+              subject: pendingDraft.subject,
+              body: pendingDraft.body,
+              confirmed: true,
+              job: pendingDraft.job || {},
+            }),
+          });
+          if (res.sent || res.pendingApproval) {
+            document.getElementById('apply-modal')?.classList.add('hidden');
+            if (res.sent) await loadTracker(false);
+            return ok(res.message || `Email ${pendingDraft.to} ko send ho gaya!`);
+          }
+          if (res.mailtoUrl) {
+            openApplyModal({ ...(pendingDraft.job || {}), apply_email: pendingDraft.to }, pendingDraft.subject, pendingDraft.body);
+            return ok(res.message || 'Direct Gmail connected nahi hai — Modal / Mail App se send karo.');
+          }
+          return ok(res.message || 'Email send nahi hua.');
+        } catch (err) {
+          return ok(`Email send error: ${err.message}`);
+        }
+      }
+      if (/^(?:nahi|nahin|no|cancel|mat\s*bhejo|ruko|rehne\s*do)[!.\s]*$/i.test(lower)) {
+        state.pendingEmailDraft = null;
+        document.getElementById('apply-modal')?.classList.add('hidden');
+        return ok('Email draft cancel kar diya — kuch send nahi hua.');
+      }
+      state.pendingEmailDraft = null;
+    }
+
     // 1. Stop / close live voice or switch speaker / language
     if (opts.fromVoice && /^(stop|exit|bye|band karo|band kar|call kaato|chup|close voice|voice band|stop listening|interview band)\b|\b(band karo|call kaato|goodbye)\b/.test(lower)
       && !/\b(modal|popup|chat|drawer|glassdoor|indeed|naukri|linkedin|speaker)\b/.test(lower)) {
@@ -2665,7 +2803,7 @@
       startLiveVoice(opts.fromVoice === true);
       return ok('Live Voice ON kar diya hai — Mic aur Speaker dono active hain!');
     }
-    if (/\b(help|kya bol sakta|commands batao|voice commands)\b/.test(lower)) {
+    if (/^(?:help|commands|voice commands|kya bol sakta)[!?.]*$/i.test(lower) || /\b(kya bol sakta|commands batao|voice commands)\b/.test(lower)) {
       return ok('Puri site voice ya chat se chala sakte ho: "Profile section me jaa aur mera naam Rahul aur location Una set karo", "HR jobs Delhi dhundo", "Sirf LinkedIn", "Kanban kholo", "Scalewave ka status interview karo", "Scalewave delete karo", "Mock interview", "Match check", ya "Speaker on/off".');
     }
 
@@ -2852,14 +2990,7 @@
       document.getElementById('add-job-form')?.requestSubmit();
       return ok('Form submit kar diya hai.');
     }
-    if (/\b(mail kholo|email kholo|email draft|mail draft|mail karo)\b/.test(lower) && !/\b(only email|filter)\b/.test(lower)) {
-      const pool = state.activeTab === 'tracker' ? state.tracked : [...state.lastRenderedJobs, ...state.tracked];
-      const target = findVoiceJobMatch(lower, pool);
-      if (target) {
-        openApplyModal(target);
-        return ok(`${target.company} ke liye email draft khol diya hai. Check karke Send dabao.`);
-      }
-    }
+    // Mail/draft/apply commands route to backend /api/assistant/chat/ for persisted cards + email prioritization + modal open.
     if (/\b(whatsapp kholo|whatsapp msg|whatsapp message)\b/.test(lower) && !/\b(queue|tab|page|all|sabko|list)\b/.test(lower)) {
       const pool = state.activeTab === 'tracker' ? state.tracked : [...state.tracked, ...state.lastRenderedJobs];
       const target = findVoiceJobMatch(lower, pool.filter((j) => Boolean(j.apply_phone)));
@@ -3061,7 +3192,7 @@
     }
     const wantsMailFilter = /\b(e?-?mails?|mail\s*ids?|hr\s*e?-?mails?)\b/.test(lower)
       && /\b(sirf|only|jisme|jinme|kisme|kinme|kis\s*me|kin\s*me|isme\s*se|inme\s*se|kaunsi|kaunse|kon\s*si|kon\s*se|konsi|konse|dikhao|dikhana|dikha|show|filter|karo|krdo|kardo|whi|wohi|wo|wale|wali|batao|bata|list|check|hai|h)\b/.test(lower)
-      && !/\b(bhejo|send|draft|likho|paste|update|add|daalo|dalo|set|profile|gmail\s+se|from\s+gmail)\b/.test(lower);
+      && !/\b(bhej\w*|send\w*|draft\w*|apply|likh\w*|paste|update|add|daal\w*|dal\w*|set|profile|gmail\s+se|from\s+gmail|krwa\w*|karwa\w*|khol\w*|open|pehli|first|1st|doosri|dusri|second|2nd|teesri|third|3rd|best|top|is\s+job|ye\s+job|search|dhund\w*|nikal\w*|pata|find|company|info|contact)\b|(?:ko|par|pe)\s+e?-?mail/.test(lower);
     if (wantsMailFilter) {
       if (/\btracker\b/.test(lower) || (!wantsPageOpen && state.activeTab === 'tracker')) {
         maybeSwitchTab('tracker');
@@ -3198,7 +3329,8 @@
     }
 
     // 14. Live search for ANY job role / industry + optional any of 18 platforms + city/remote
-    if (/\b(dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower)) {
+    const isContactLookupCmd = /\b(?:hr|company|recruiter)\s*(?:ki|ka|ke)?\s*(?:e?-?mail|mail|contact|number|phone)\b|\b(?:e?-?mail|contact|number|phone)\s*(?:id\s*)?(?:dhund\w*|search|nikal\w*|find|pata)\b/.test(lower);
+    if (/\b(dhundo|dhundh|search|find|fetch|nikalo)\b/.test(lower) && !isContactLookupCmd) {
       const spokenPlatforms = Array.from(new Set(lower.match(/\b(linkedin|indeed|naukri|glassdoor|internshala|wellfound|cutshort|instahyre|foundit|gmail|remotive|remoteok|jobicy|arbeitnow|himalayas|greenhouse|lever|ashby)\b/g) || []));
       const locMatch = lower.match(/\b(?:in|me|mein)\s+(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una|remote|india)\b/)
         || lower.match(/\b(delhi|mumbai|pune|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|chandigarh|mohali|jaipur|ahmedabad|himachal|una|remote)\b/);
@@ -3388,13 +3520,85 @@
   }
 
   function safeApplyEmail(raw) {
-    const e = String(raw || '').trim().replace(/(?:website|apply|email|phone)+$/i, '');
-    if (!e || !e.includes('@')) return '';
-    const lower = e.toLowerCase();
+    const e = String(raw || '').trim().replace(/(?:website|apply|email|phone)+$/i, '').toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,12}$/.test(e)) return '';
     const own = String(state.profile?.email || '').trim().toLowerCase();
-    if (own && lower === own) return '';
-    if (/^(no-?reply|donotreply|do-not-reply|mailer-daemon|postmaster|jobalerts?|alerts?)@/i.test(lower)) return '';
+    if (own && e === own) return '';
+    const atIdx = e.indexOf('@');
+    const localPart = e.slice(0, atIdx);
+    const domainPart = e.slice(atIdx + 1);
+    if (/\.(?:svg|png|jpe?g|gif|webp|ico|avif|woff2?|ttf|eot|css|js|map|json|xml|pdf|zip|gz|tar|mp[34]|mov|avi|apk|exe|dmg)$/i.test(domainPart)) {
+      return '';
+    }
+    if (/^(?:1x|2x|3x|4x)(?:[-.]|$)/i.test(domainPart)) {
+      return '';
+    }
+    if (/(no[-_.]?reply|donot[-_.]?reply|do[-_.]?not[-_.]?reply|noreply|mailer[-_.]?daemon|postmaster|bounce|unsubscribe|opt[-_.]?out|auto[-_.]?reply|automated|notifications?|invitations?|messages[-_.]?noreply|connections?|customer[-_.]?support|customer[-_.]?care|helpdesk|servicedesk|^support$|^sales$|^billing$|^legal$|^compliance$|^dpo$|job[-_.]?alerts?|alerts?(?:[-_.]|$)|digest|newsletter|bulletin|daemon|grievance|privacy|abuse|security|feedback|webmaster|hostmaster)/i.test(localPart)) {
+      return '';
+    }
+    if (/(?:^|\.)(?:alerts?|notify|notifications?|updates?|bounce|mailer|newsletter|digest)\./i.test(domainPart)) {
+      return '';
+    }
+    if (/(?:^|\.)(?:linkedin|indeed|naukri|glassdoor|internshala|wellfound|angel|cutshort|instahyre|foundit|monsterindia|monster|shine|hirist|jooble|apna|timesjobs|ziprecruiter|workindia|simplyhired|dice|careerbuilder|remotive|remoteok|jobicy|arbeitnow|himalayas|weworkremotely)\.(?:com|in|co|io|org|net|de|ai|tech|jobs)$/i.test(domainPart)) {
+      return '';
+    }
+    if (/(?:^|\.)(?:sendgrid\.net|amazonses\.com|mailgun\.org|mandrillapp\.com|postmarkapp\.com|sparkpostmail\.com|hubspotemail\.net|mktomail\.com|greenhouse-mail\.io|smartrecruiters\.com|myworkdayjobs\.com|icims\.com|taleo\.net|workablemail\.com|bamboohr\.com|applytojob\.com|jobvite\.com|duckduckgo\.com|bing\.com|google\.com|yahoo\.com|cloudflare\.com|example\.com|example\.org|example\.net|sentry\.io|wixpress\.com|schema\.org)$/i.test(domainPart)) {
+      return '';
+    }
     return e;
+  }
+
+  async function findJobContact(job, triggerBtn = null) {
+    if (!requireAuth('Company HR email / phone web search karne ke liye pehle Login karein.', () => findJobContact(job, triggerBtn))) return null;
+    if (!job) return null;
+    const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = 'Searching...';
+    }
+    try {
+      const res = await api('/api/jobs/find-contact/', {
+        method: 'POST',
+        body: JSON.stringify({ job }),
+      });
+      const patchList = (arr) => (arr || []).forEach((item) => {
+        if (item && item.dedupe_key === job.dedupe_key) {
+          if (res.apply_email) item.apply_email = res.apply_email;
+          if (res.apply_phone) item.apply_phone = res.apply_phone;
+        }
+      });
+      if (res.apply_email) job.apply_email = res.apply_email;
+      if (res.apply_phone) job.apply_phone = res.apply_phone;
+      patchList(state.discovered);
+      patchList(state.tracked);
+      patchList(state.lastRenderedJobs);
+      patchList(state.lastAssistantJobs);
+
+      if (state.currentApplyJob && state.currentApplyJob.dedupe_key === job.dedupe_key) {
+        if (res.apply_email) {
+          const toEl = document.getElementById('apply-to');
+          if (toEl && !toEl.value.trim()) {
+            toEl.value = res.apply_email;
+            toEl.dispatchEvent(new Event('input'));
+          }
+        }
+        if (res.apply_phone) {
+          state.currentApplyJob.apply_phone = res.apply_phone;
+        }
+      }
+      renderDiscovered();
+      renderTracker();
+      toast(res.message || (res.found ? 'Contact found!' : 'No public HR email found.'), res.found ? 'success' : 'info');
+      return res;
+    } catch (err) {
+      toast(err.message, 'error');
+      return null;
+    } finally {
+      if (triggerBtn && triggerBtn.isConnected) {
+        triggerBtn.disabled = false;
+        triggerBtn.innerHTML = origHtml;
+      }
+    }
   }
 
   // --- Apply Modal ---
@@ -3469,10 +3673,12 @@
         body: JSON.stringify({ to, subject, body, confirmed: true, job: state.currentApplyJob || {} }),
       });
       if (res.sent) {
+        state.pendingEmailDraft = null;
         toast(res.message, 'success');
         document.getElementById('apply-modal').classList.add('hidden');
         await loadTracker(false);
       } else if (res.pendingApproval) {
+        state.pendingEmailDraft = null;
         toast(res.message, 'success');
         document.getElementById('apply-modal').classList.add('hidden');
       } else if (res.cancelled) {
@@ -3953,6 +4159,8 @@
       state.emailAccount = { connected: false, provider: '', email: '' };
       state.discovered = [];
       state.lastRenderedJobs = [];
+      state.lastAssistantJobs = [];
+      state.pendingEmailDraft = null;
       state.sources = [];
       state.launchers = [];
       state.tracked = [];
@@ -3986,6 +4194,9 @@
     document.getElementById('add-job-form').addEventListener('submit', submitAddJob);
 
     document.getElementById('btn-close-apply').addEventListener('click', () => document.getElementById('apply-modal').classList.add('hidden'));
+    document.getElementById('btn-apply-find-contact')?.addEventListener('click', async (e) => {
+      if (state.currentApplyJob) await findJobContact(state.currentApplyJob, e.currentTarget);
+    });
     document.getElementById('btn-send-gmail').addEventListener('click', sendGmailConfirmed);
     document.getElementById('btn-copy-draft').addEventListener('click', async () => {
       const txt = `To: ${document.getElementById('apply-to').value}\nSubject: ${document.getElementById('apply-subject').value}\n\n${document.getElementById('apply-body').value}`;
@@ -4019,6 +4230,15 @@
     });
     document.getElementById('btn-new-chat')?.addEventListener('click', startNewChat);
     document.getElementById('btn-drawer-new-chat')?.addEventListener('click', startNewChat);
+    document.getElementById('btn-assistant-resume-upload')?.addEventListener('click', () => triggerAssistantResumePicker());
+    document.getElementById('btn-assistant-upload-chip')?.addEventListener('click', () => triggerAssistantResumePicker());
+    document.getElementById('btn-drawer-resume-upload')?.addEventListener('click', () => triggerAssistantResumePicker());
+    document.getElementById('btn-drawer-upload-chip')?.addEventListener('click', () => triggerAssistantResumePicker());
+    document.getElementById('assistant-resume-input')?.addEventListener('change', async (e) => {
+      const file = e.target?.files?.[0];
+      e.target.value = '';
+      if (file) await submitResumePdfFile(file, { fromAssistant: true });
+    });
     document.getElementById('btn-clear-chat').addEventListener('click', async () => {
       await api(`/api/assistant/chat/?sessionId=${encodeURIComponent(state.sessionId)}`, { method: 'DELETE' });
       state.messages = [];
@@ -4209,16 +4429,42 @@
     speakAndContinue(intro);
   }
 
-  async function uploadResumePdf() {
-    if (!requireAuth('Resume PDF upload karne ke liye pehle Login karein.', () => uploadResumePdf())) return;
-    const inp = document.getElementById('resume-pdf-input');
-    const st = document.getElementById('resume-upload-status');
-    const file = inp?.files?.[0];
+  function triggerAssistantResumePicker(opts = {}) {
+    if (!requireAuth('Resume PDF upload karne ke liye pehle Login karein.', () => triggerAssistantResumePicker())) return;
+    const inp = document.getElementById('assistant-resume-input');
+    if (!inp) return;
+    inp.value = '';
+    try {
+      inp.click();
+    } catch (_) {
+      if (!opts.silentGuard) toast('Please click the Upload Resume PDF button.', 'info');
+    }
+  }
+
+  async function submitResumePdfFile(file, opts = {}) {
+    if (!requireAuth('Resume PDF upload karne ke liye pehle Login karein.', () => submitResumePdfFile(file, opts))) return;
     if (!file) return toast('Please choose a PDF file first.', 'warn');
+    if (!/\.pdf$/i.test(file.name || '') && file.type !== 'application/pdf') {
+      return toast('Sirf PDF file (.pdf) upload karein.', 'warn');
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return toast('PDF size max 5 MB honi chahiye.', 'warn');
+    }
+
+    const st = document.getElementById('resume-upload-status');
     if (st) st.textContent = 'Parsing PDF...';
+    let tmpUid = null;
+    if (opts.fromAssistant) {
+      ensureUserChatSession(false);
+      tmpUid = 'tmp-u-' + Date.now();
+      state.messages.push({ id: tmpUid, role: 'user', content: `📄 Resume uploaded: ${file.name}` });
+      state.messages.push({ id: 'tmp-a', role: 'assistant', content: 'Resume parse karke matching jobs dhundh raha hoon...', source: 'local' });
+      renderMessages();
+    }
     try {
       const fd = new FormData();
       fd.append('file', file);
+      if (opts.fromAssistant && state.sessionId) fd.append('sessionId', state.sessionId);
       const res = await fetch('/api/profile/resume-upload/', {
         method: 'POST',
         headers: { 'X-CSRFToken': getCsrfToken() },
@@ -4230,11 +4476,32 @@
       await loadProfile();
       const fields = (data.extractedFields || []).join(', ');
       if (st) st.innerHTML = `<span class="text-emerald-600 font-semibold">Auto-filled (${data.pages}p): ${esc(fields || 'Saved')}</span>`;
-      toast('Resume parsed & Profile auto-filled!', 'success');
+      if (opts.fromAssistant && data.assistantMessage) {
+        state.messages = state.messages.filter((m) => m.id !== tmpUid && m.id !== 'tmp-a');
+        if (data.userMessage) state.messages.push(data.userMessage);
+        state.messages.push(data.assistantMessage);
+        const cardJobs = (data.assistantMessage.cards || []).flatMap((c) => (c?.type === 'job_picks' && Array.isArray(c.jobs) ? c.jobs : []));
+        if (cardJobs.length) state.lastAssistantJobs = cardJobs;
+        state.pendingEmailDraft = null;
+        renderMessages();
+      }
+      toast(opts.fromAssistant ? 'Resume parsed & matching jobs ready in Assistant!' : 'Resume parsed & Profile auto-filled!', 'success');
     } catch (err) {
+      if (opts.fromAssistant) {
+        state.messages = state.messages.filter((m) => m.id !== 'tmp-a');
+        state.messages.push({ id: 'err-' + Date.now(), role: 'assistant', content: `❌ Resume upload failed: ${err.message}`, source: 'local' });
+        renderMessages();
+      }
       if (st) st.innerHTML = `<span class="text-rose-600 font-semibold">${esc(err.message)}</span>`;
       toast(err.message, 'error');
     }
+  }
+
+  async function uploadResumePdf() {
+    if (!requireAuth('Resume PDF upload karne ke liye pehle Login karein.', () => uploadResumePdf())) return;
+    const inp = document.getElementById('resume-pdf-input');
+    const file = inp?.files?.[0];
+    await submitResumePdfFile(file, { fromAssistant: false });
   }
 
   async function refreshAuthStatus() {

@@ -19,6 +19,7 @@ urlpatterns = [
     path('api/profile/', views.api_profile, name='api_profile'),
     path('api/profile/resume-upload/', views.api_profile_resume_upload, name='api_profile_resume_upload'),
     path('api/jobs/search/', views.api_jobs_search, name='api_jobs_search'),
+    path('api/jobs/find-contact/', views.api_jobs_find_contact, name='api_jobs_find_contact'),
     path('api/jobs/match/', views.api_jobs_match, name='api_jobs_match'),
     path('api/jobs/followups/', views.api_jobs_followups, name='api_jobs_followups'),
     path('api/jobs/log/', views.api_jobs_log, name='api_jobs_log'),

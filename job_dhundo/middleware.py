@@ -26,7 +26,7 @@ class SitePasswordMiddleware:
 
         if not self._is_authorized(request.META.get('HTTP_AUTHORIZATION', ''), expected_password):
             response = HttpResponse('Unauthorized', status=401, content_type='text/plain')
-            response['WWW-Authenticate'] = 'Basic realm="Job Dhundo"'
+            response['WWW-Authenticate'] = 'Basic realm="UniJobHub"'
             return response
 
         return self.get_response(request)

@@ -5,9 +5,13 @@ from django.urls import include, path
 
 FAVICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-    '<rect width="64" height="64" rx="16" fill="#4f46e5"/>'
-    '<circle cx="32" cy="32" r="16" fill="none" stroke="#fff" stroke-width="5"/>'
-    '<polygon points="32,20 38,32 32,44 26,32" fill="#34d399"/>'
+    '<defs><linearGradient id="ujh-g-fav" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0%" stop-color="#4f46e5"/><stop offset="55%" stop-color="#7c3aed"/><stop offset="100%" stop-color="#10b981"/>'
+    '</linearGradient></defs>'
+    '<rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ujh-g-fav)"/>'
+    '<path d="M19 21V36C19 43.8 24.8 49 32 49C39.2 49 45 43.8 45 36V21" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round"/>'
+    '<polygon points="32,14 34.5,19.5 40,22 34.5,24.5 32,30 29.5,24.5 24,22 29.5,19.5" fill="#6ee7b7"/>'
+    '<circle cx="32" cy="22" r="2.2" fill="#ffffff"/>'
     '</svg>'
 )
 

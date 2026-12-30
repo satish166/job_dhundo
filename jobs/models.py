@@ -60,11 +60,14 @@ class TrackedJob(models.Model):
 
     def to_dict(self) -> dict:
         import re
+        from jobs.services.utils import sanitize_apply_email
 
         hay = f'{self.source or ""} {self.reason or ""}'.lower()
         from_gmail = bool('gmail' in hay or 'auto-imported' in hay or 'from:' in (self.reason or '').lower())
         sm = re.search(r'(?:^|[\s·])from:\s*([^\s@·]+@[^\s@·]+\.[^\s·,;]+)', str(self.reason or ''), re.I)
-        sender_email = sm.group(1).strip().lower() if sm else ''
+        own_excl = {self.owner.email.strip().lower()} if (self.owner_id and getattr(self.owner, 'email', '')) else set()
+        clean_apply = sanitize_apply_email(self.apply_email, exclude_emails=own_excl)
+        sender_email = sanitize_apply_email(sm.group(1).strip().lower() if sm else '', exclude_emails=own_excl)
         return {
             'id': self.id,
             'n8n_row_id': self.n8n_row_id,
@@ -73,7 +76,7 @@ class TrackedJob(models.Model):
             'company': self.company,
             'job_location': self.job_location,
             'apply_url': self.apply_url,
-            'apply_email': self.apply_email,
+            'apply_email': clean_apply,
             'sender_email': sender_email,
             'apply_phone': self.apply_phone,
             'source': self.source,

@@ -1,4 +1,4 @@
-"""Views and JSON API endpoints for the Job Dhundo Django application."""
+"""Views and JSON API endpoints for the UniJobHub Django application."""
 from __future__ import annotations
 
 import csv
@@ -22,12 +22,14 @@ from django.views.decorators.http import require_http_methods
 from django.db import models as dj_models
 from django.db.models import Q
 from .models import ChatMessage, SearchCache, TrackedJob, UserEmailAccount, UserProfile
+from .services.contacts import enrich_job_contact, enrich_jobs_batch
 from .services.user_gmail import (
     build_google_auth_url,
     build_google_redirect_uri,
     exchange_google_code,
     fetch_google_userinfo,
     is_google_oauth_configured,
+    is_non_job_social_row,
     save_google_oauth_account,
     send_via_user_gmail,
     sync_user_gmail_jobs,
@@ -114,7 +116,7 @@ def _is_from_gmail_job(source: str = '', reason: str = '') -> bool:
 
 def _extract_sender_email(reason: str = '') -> str:
     m = re.search(r'(?:^|[\s·])from:\s*([^\s@·]+@[^\s@·]+\.[^\s·,;]+)', str(reason or ''), re.I)
-    return m.group(1).strip().lower() if m else ''
+    return sanitize_apply_email(m.group(1).strip().lower()) if m else ''
 
 
 def _owner_of(request):
@@ -346,6 +348,8 @@ def _build_gmail_discovered_jobs(
     for j in pool.values():
         if _is_dummy_test_row(j.dedupe_key, j.source, j.reason):
             continue
+        if j.status == 'saved' and is_non_job_social_row(j.title, j.company, j.reason, j.apply_url):
+            continue
         is_gmail = _is_from_gmail_job(j.source, j.reason)
         if gmail_only and not is_gmail:
             continue
@@ -379,7 +383,7 @@ def _build_gmail_discovered_jobs(
             'fromGmail': is_gmail,
             'score': final_score,
             'status': j.status,
-            'reason': j.reason or (f'{j.source} Gmail alert' if is_gmail else 'Saved in Job Dhundo tracker'),
+            'reason': j.reason or (f'{j.source} Gmail alert' if is_gmail else 'Saved in UniJobHub tracker'),
             'description': j.reason or f'{j.title} at {j.company} ({j.source or ("Gmail Alert" if is_gmail else "Saved")})',
             'run_date': j.run_date,
             'posted_at': posted_at,
@@ -925,12 +929,69 @@ def api_profile_resume_upload(request):
     if ext.get('bio'):
         profile.bio = ext['bio']
     profile.save()
-    return JsonResponse({
+    prof_dict = profile.to_dict()
+
+    session_id = str(request.POST.get('sessionId') or '').strip()[:80]
+    resp_payload = {
         'ok': True,
-        'profile': profile.to_dict(),
+        'profile': prof_dict,
         'extractedFields': sorted(ext.keys()),
         'pages': parsed['pages'],
-    })
+    }
+    if session_id:
+        filename = str(getattr(uploaded, 'name', '') or 'resume.pdf').strip()[:120] or 'resume.pdf'
+        user_msg = ChatMessage.objects.create(
+            owner=owner,
+            session_id=session_id,
+            role='user',
+            content=f'📄 Resume uploaded: {filename}',
+            source='user',
+        )
+        skills_list = prof_dict.get('skills') or []
+        q_role = str(prof_dict.get('targetRole') or '').strip() or ' '.join(skills_list[:3]) or 'python software developer'
+        loc = str(prof_dict.get('location') or 'India').strip() or 'India'
+        fresher_hint = 'fresher' in str(prof_dict.get('experience') or '').lower() or 'intern' in q_role.lower()
+        merged_jobs: dict[str, dict] = {}
+        try:
+            res = search_all_platforms(q_role, loc, fresher_hint, prof_dict, include_deep=True)
+            for j in res.get('jobs', []):
+                merged_jobs[j['dedupe_key']] = j
+        except Exception:
+            pass
+        for gj in _build_gmail_discovered_jobs(q_role, loc, prof_dict, list(ALL_PLATFORM_KEYS), owner=owner):
+            merged_jobs.setdefault(gj['dedupe_key'], gj)
+        safe_matches = sorted(
+            (j for j in merged_jobs.values() if not j.get('scamFlags')),
+            key=lambda x: (int(x.get('score') or 0), _parse_posted_ts(x.get('posted_at'))),
+            reverse=True,
+        )[:5]
+        cards = [{'type': 'job_picks', 'jobs': safe_matches}] if safe_matches else []
+        skills_preview = ', '.join(str(s) for s in skills_list[:8]) or 'General profile'
+        detected_str = ', '.join(sorted(ext.keys())) or 'basic details'
+        match_line = (
+            f"\n\nAapke updated resume ke hisab se **top {len(safe_matches)} matching jobs** neeche ready hain — "
+            "kisi par bhi **1-click Mail / Apply / Save** karo ya bolo *\"job mail krwa k dekho\"*!"
+            if safe_matches
+            else "\n\nAb aap bol sakte ho *\"Python jobs dikhao\"* ya *\"Best job apply karo\"*!"
+        )
+        reply_text = (
+            f"✅ Resume **`{filename}`** ({parsed['pages']} page) parse karke aapki profile update kar di hai!\n\n"
+            f"- **Name:** {prof_dict.get('fullName', '')}\n"
+            f"- **Updated Fields:** {detected_str}\n"
+            f"- **Skills:** {skills_preview}"
+            + match_line
+        )
+        assistant_msg = ChatMessage.objects.create(
+            owner=owner,
+            session_id=session_id,
+            role='assistant',
+            content=reply_text,
+            source='local',
+            cards_json=cards,
+        )
+        resp_payload['userMessage'] = user_msg.to_dict()
+        resp_payload['assistantMessage'] = assistant_msg.to_dict()
+    return JsonResponse(resp_payload)
 
 
 @require_http_methods(['GET'])
@@ -1026,6 +1087,26 @@ def api_jobs_search(request):
         key=lambda j: (int(j.get('score') or 0), _parse_posted_ts(j.get('posted_at'))),
         reverse=True,
     )
+    if owner is not None and include_deep and merged_jobs:
+        own_emails = _own_emails_set(profile, owner=owner)
+        updated_cnt = enrich_jobs_batch(merged_jobs, limit=10, exclude_emails=own_emails)
+        if updated_cnt:
+            for ej in merged_jobs[:10]:
+                dk = str(ej.get('dedupe_key') or '').strip()
+                new_em = sanitize_apply_email(ej.get('apply_email'), exclude_emails=own_emails)
+                new_ph = str(ej.get('apply_phone') or '').strip()
+                if dk and (new_em or new_ph):
+                    tj = _jobs_qs(owner).filter(dedupe_key=dk).first()
+                    if tj:
+                        changed = False
+                        if new_em and not tj.apply_email:
+                            tj.apply_email = new_em[:200]
+                            changed = True
+                        if new_ph and not tj.apply_phone:
+                            tj.apply_phone = new_ph[:40]
+                            changed = True
+                        if changed:
+                            tj.save(update_fields=['apply_email', 'apply_phone', 'updated_at'])
     gmail_only_count = sum(1 for j in gmail_jobs if j.get('fromGmail'))
     sources = list(payload.get('sources', []))
     if owner is not None:
@@ -1050,6 +1131,55 @@ def api_jobs_search(request):
         'launchers': payload.get('launchers', []),
         'selectedPlatforms': payload.get('selectedPlatforms', platforms_list),
         'liveKeysConfigured': bool(payload.get('liveKeysConfigured')),
+    })
+
+
+@require_http_methods(['POST'])
+def api_jobs_find_contact(request):
+    owner = _owner_of(request)
+    if owner is None:
+        return _auth_required('Company HR email / phone web search karne ke liye pehle Login ya Register karein.')
+    profile = _get_profile(owner).to_dict()
+    own_emails = _own_emails_set(profile, owner=owner)
+    data = _json_body(request)
+    job = data.get('job') if isinstance(data.get('job'), dict) else data
+    bypass = bool(data.get('_bypassTestGuard')) if getattr(settings, 'DEBUG', False) else False
+    res = enrich_job_contact(
+        job if isinstance(job, dict) else {},
+        allow_web_search=True,
+        exclude_emails=own_emails,
+        _bypass_test_guard=bypass,
+    )
+    found_email = sanitize_apply_email(res.get('apply_email'), exclude_emails=own_emails)
+    found_phone = str(res.get('apply_phone') or '').strip()
+    dk = str((job or {}).get('dedupe_key') or '').strip()
+    if dk and (found_email or found_phone):
+        tj = _jobs_qs(owner).filter(dedupe_key=dk).first()
+        if tj:
+            changed = False
+            if found_email and not sanitize_apply_email(tj.apply_email, exclude_emails=own_emails):
+                tj.apply_email = found_email[:200]
+                changed = True
+            if found_phone and not tj.apply_phone:
+                tj.apply_phone = found_phone[:40]
+                changed = True
+            if changed:
+                tj.save(update_fields=['apply_email', 'apply_phone', 'updated_at'])
+    comp = str((job or {}).get('company') or 'Company').strip()
+    found_any = bool(found_email or found_phone)
+    parts = [p for p in [f'✉️ {found_email}' if found_email else '', f'📱 {found_phone}' if found_phone else ''] if p]
+    return JsonResponse({
+        'ok': True,
+        'found': found_any,
+        'apply_email': found_email,
+        'apply_phone': found_phone,
+        'companyDomain': res.get('company_domain') or '',
+        'contactSource': res.get('contact_source') or '',
+        'message': (
+            f'{comp} ka public HR/contact mila: {" · ".join(parts)}'
+            if found_any
+            else f'{comp} ki public website/web search par direct HR email ya number nahi mila — Apply link se official portal use karein.'
+        ),
     })
 
 
@@ -1181,6 +1311,8 @@ def api_jobs_log(request):
         for j in _jobs_qs(owner):
             if _is_dummy_test_row(j.dedupe_key, j.source, j.reason):
                 continue
+            if j.status == 'saved' and is_non_job_social_row(j.title, j.company, j.reason, j.apply_url):
+                continue
             d = j.to_dict()
             d['apply_email'] = sanitize_apply_email(d.get('apply_email'), exclude_emails=own_emails)
             jobs.append(d)
@@ -1240,7 +1372,7 @@ def api_jobs_log(request):
             'apply_url': str(data.get('apply_url') or ''),
             'apply_email': sanitize_apply_email(data.get('apply_email'), exclude_emails=own_emails),
             'apply_phone': stored_phone,
-            'source': str(data.get('source') or 'Job Dhundo Web'),
+            'source': str(data.get('source') or 'UniJobHub Web'),
             'status': status,
             'run_date': run_date,
             'followup_due': followup_due,
@@ -1397,7 +1529,7 @@ def api_tracker_export_csv(request):
             safe_cell(j.run_date), safe_cell(j.followup_due), safe_cell(j.reason),
         ])
     resp = HttpResponse(buf.getvalue(), content_type='text/csv; charset=utf-8')
-    resp['Content-Disposition'] = f'attachment; filename="job_dhundo_tracker_{today_ist()}.csv"'
+    resp['Content-Disposition'] = f'attachment; filename="unijobhub_tracker_{today_ist()}.csv"'
     return resp
 
 
@@ -1501,13 +1633,13 @@ def api_apply_email(request):
                 'apply_url': str(job_meta.get('apply_url') or ''),
                 'apply_email': to,
                 'apply_phone': str(job_meta.get('apply_phone') or ''),
-                'source': str(job_meta.get('source') or 'Job Dhundo Web'),
+                'source': str(job_meta.get('source') or 'UniJobHub Web'),
                 'status': 'applied',
                 'run_date': today_ist(),
                 'followup_due': add_days_ist(today_ist(), 7),
             }),
             'score': int(job_meta.get('score') or 0),
-            'reason': f'Applied via Gmail from Job Dhundo ({today_ist()})',
+            'reason': f'Applied via Gmail from UniJobHub ({today_ist()})',
         }
         if tracked_job:
             for k, v in email_defaults.items():
@@ -1548,11 +1680,184 @@ def api_apply_email(request):
     })
 
 
+def _extract_named_target(lower: str) -> tuple[str, list[str]]:
+    cleaned_target = re.sub(
+        r'\b(job|jobs|opening|openings|role|position|company|ko|ka|ki|ke|par|pe|se|mein|me|to|for|on|via|'
+        r'please|pls|bhai|yaar|aur|and|e?-?mails?|apply|bhej\w*|send\w*|karo|krdo|kardo|karna|krna|'
+        r'krwa\w*|karwa\w*|khol\w*|open|draft\w*|dikhao|dikha|daskho|dekho|banao|bana\s*do|bhi|abhi|'
+        r'is|ye|yeh|wal[aei]?|best|top|good|recruiter|hr|direct|official|mere|behalf|behave|auto|lagao|'
+        r'search|find|dhund\w*|nikal\w*|pata|check|info|details?|contact|number|phone|web|laao|lao|mail\s*id)\b',
+        ' ',
+        lower,
+    )
+    cleaned_target = re.sub(r'[^a-z0-9]+', ' ', cleaned_target).strip()
+    target_tokens = [t for t in cleaned_target.split() if len(t) >= 3]
+    return cleaned_target, target_tokens
+
+
+def _pick_apply_candidate(
+    lower: str,
+    pool: list[dict],
+    own_emails: set[str],
+    prefers_email: bool,
+) -> tuple[dict | None, str]:
+    """Select the target job for mail/apply commands by ordinal, company/title, or best email-bearing match."""
+    safe_jobs = [j for j in pool if not j.get('scamFlags')]
+    if not safe_jobs:
+        return None, 'empty'
+
+    def _valid_email(job: dict) -> str:
+        return sanitize_apply_email(job.get('apply_email'), exclude_emails=own_emails)
+
+    ordinal_rules = (
+        (r'\b(pehli|pehla|first|1st|no\.?\s*1|number\s*1)\b', 0),
+        (r'\b(doosri|dusri|dusra|doosra|second|2nd|no\.?\s*2|number\s*2)\b', 1),
+        (r'\b(teesri|tisri|teesra|tisra|third|3rd|no\.?\s*3|number\s*3)\b', 2),
+        (r'\b(chauthi|fourth|4th|no\.?\s*4|number\s*4)\b', 3),
+        (r'\b(paanchvi|fifth|5th|no\.?\s*5|number\s*5)\b', 4),
+    )
+    for pat, idx in ordinal_rules:
+        if re.search(pat, lower) and idx < len(safe_jobs):
+            return safe_jobs[idx], 'ordinal'
+    if re.search(r'\b(last|aakhri|akhri)\b', lower):
+        return safe_jobs[-1], 'ordinal'
+
+    cleaned_target, target_tokens = _extract_named_target(lower)
+    if target_tokens:
+        scored: list[tuple[tuple[int, int, int], dict]] = []
+        for job in safe_jobs:
+            comp = str(job.get('company') or '').lower()
+            title = str(job.get('title') or '').lower()
+            hay = f"{comp} {title} {str(job.get('source') or '').lower()}"
+            phrase_pts = (6 if cleaned_target in comp else 0) + (4 if cleaned_target in title else 0)
+            tok_pts = sum(2 if tok in comp else (1 if tok in hay else 0) for tok in target_tokens)
+            total_match = phrase_pts + tok_pts
+            if total_match > 0:
+                rank = (total_match, 1 if _valid_email(job) else 0, int(job.get('score') or 0))
+                scored.append((rank, job))
+        if scored:
+            scored.sort(key=lambda pair: pair[0], reverse=True)
+            return scored[0][1], 'named'
+
+    ranked = sorted(
+        safe_jobs,
+        key=lambda j: (
+            (1 if _valid_email(j) else 0, int(j.get('score') or 0), 1 if j.get('apply_phone') else 0, j.get('posted_at') or '')
+            if prefers_email
+            else (int(j.get('score') or 0) + (2 if _valid_email(j) else 0) + (2 if j.get('apply_phone') else 0), j.get('posted_at') or '')
+        ),
+        reverse=True,
+    )
+    return ranked[0], 'best'
+
+
+def _conversational_assistant_reply(message: str, lower: str, profile: dict, owner=None) -> str | None:
+    """Handle natural Hinglish greetings, small talk, wellbeing checks, and resume-sharing chat."""
+    has_actionable_command = bool(
+        re.search(
+            r'\b('
+            r'jobs?\s*(?:dikha\w*|dhund\w*|search|find|fetch|nikal\w*|batao|list|laao|lao)'
+            r'|(?:python|django|fastapi|react|node|java|sql|ml|ai|data\s*science|fresher|intern|remote)\b.*\b(?:jobs?|openings?|dikha\w*|dhund\w*|search|find|nikal\w*)'
+            r'|sync\s*gmail|from\s*gmail|sirf\s+email|sirf\s+whi|saved\s+jobs|tracker|follow[\s-]?up'
+            r'|mail\s*(?:kar\w*|kr\w*|bhej\w*|draft\w*|apply\w*)|email\s*(?:kar\w*|kr\w*|bhej\w*|draft\w*)'
+            r'|whatsapp|wa\.me|best\s*job|top\s*job|apply\s*kar|mere\s*behalf|auto\s*apply'
+            r')\b',
+            lower,
+        )
+    )
+    if has_actionable_command:
+        return None
+
+    name = str(profile.get('fullName') or '').strip()
+    greet_name = f" **{name}**" if name and name.lower() not in ('your name', 'guest', 'friend') else ''
+    role = str(profile.get('targetRole') or 'Python / Tech').strip()
+    skills_list = profile.get('skills') or []
+    skills_txt = ', '.join(str(s) for s in skills_list[:6]) or 'Python, SQL'
+    resume_url = str(profile.get('resumeUrl') or '').strip()
+    loc = str(profile.get('location') or 'India / Remote').strip()
+
+    # Resume share / profile conversation ("apna resume share krdo me job share kr dunga")
+    if (
+        re.search(r'\b(resume|cv|biodata|portfolio|profile)\b', lower)
+        and re.search(r'\b(share|bhej\w*|dikha\w*|do|de\s*do|de|add|kl?rdo|kar\s*do|kardo|job\s*share|dunga|dungi|kaise|kase)\b', lower)
+        and not re.search(r'\b(upload|attach|parse)\b', lower)
+    ):
+        resume_line = f"`{resume_url}`" if resume_url else "Abhi profile mein saved nahi hai — **Profile & Setup -> Upload Resume PDF** se upload kar sakte ho (ya drive link daal do)."
+        return (
+            f"Hello{greet_name}! 😊 Bilkul, aapka career details aur resume context ready rakh kar main aapke liye matching jobs turant share kar sakta hoon:\n\n"
+            f"- **Target Role:** {role} ({loc})\n"
+            f"- **Skills:** {skills_txt}\n"
+            f"- **Resume:** {resume_line}\n\n"
+            "Agar aapke paas koi job post hai to upar **Add / Paste Job** mein paste kar do, ya bas likho **\"Python jobs dikhao\"** / **\"job mail karwao\"** — main matching jobs aur ready Email/WhatsApp draft share kar dunga!"
+        )
+
+    # Wellbeing / "kaise ho" / "kase ho" / "how are you" / "kya haal hai"
+    if re.search(r'\b(k[ae]i?se\s*ho|kya\s*haal|how\s+are\s+you|how\s+r\s+u|sab\s*badhiya|sab\s*thik|sab\s*theek|kya\s*chal\s*rha|kya\s*chal\s*raha|theek\s*ho|thik\s*ho)\b', lower):
+        return (
+            f"Main bilkul theek hoon{greet_name}, shukriya! 😊 Aap kaise ho?\n"
+            "Main aapka **UniJobHub AI Career Assistant** hoon — main aapki target role aur skills ke hisab se jobs dhundhne, resume match check karne, aur 1-click Email/WhatsApp apply karne mein help karta hoon.\n\n"
+            f"Batao aaj **{role}** ke liye jobs dhundhein, ya kisi opening par mail draft ready karwaun?"
+        )
+
+    # Pure greetings ("hello", "hi", "hey", "namaste", "good morning", etc.)
+    if re.match(r'^(?:hi+|hello+|hlo+|hey+|namaste|namaskar|salam|sat\s*sri\s*akal|good\s*(?:morning|afternoon|evening|night)|yo|hii+)[!.,?\s]*(?:bro|bhai|yaar|ji|sir|maam|assistant|ai|friend)?[!.,?\s]*$', lower):
+        return (
+            f"Hello{greet_name}! 👋 Kaise ho aap?\n"
+            "Main aapka **UniJobHub AI Career Assistant** hoon — jobs dhundhne, aapke Gmail alerts laane, aur 1-click Email/WhatsApp apply karne mein poori help karta hoon.\n\n"
+            "Aap mujhse normal baat bhi kar sakte ho ya seedha bolo: *\"Python jobs dikhao\"*, *\"Apna resume kaise upload karu\"*, ya *\"job mail krwa k dekho\"*!"
+        )
+
+    # Identity / capability / "kaun ho" / "kya kar sakte ho"
+    if re.search(r'\b(kaun\s*ho|kon\s*ho|who\s+are\s+you|what\s+can\s+you\s+do|tum\s*kya|aap\s*kya|kya\s+karte\s+ho|introduce\s+yourself|apna\s+naam)\b', lower):
+        return (
+            f"Main **UniJobHub AI Career Assistant** hoon{greet_name}! 🤖✨\n"
+            "Main aapki career search aur applying easy banane ke liye bana hoon:\n"
+            "- **Live Job Search:** 18+ platforms + aapke Gmail job alerts se matching roles dhundhna\n"
+            "- **1-Click Mail & WhatsApp Drafts:** Recruiter ke liye personalized email aur WhatsApp message ready karna\n"
+            "- **Profile & Resume:** Resume parse karke skills match aur mock interview practice karwana\n\n"
+            "Batao abhi kis cheez mein help karun?"
+        )
+
+    # Casual replies & thanks ("thik hu", "badhiya", "thanks", "ok", "nice")
+    if re.match(r'^(?:(?:main|me|mein)\s*(?:bhi)?\s*)?(?:thik|theek|thk|badhiya|badiya|mast|good|fine|great|awesome|nice|cool|ok|okay|haan|han|ji|thanks|thank\s*you|thx|shukriya|dhanyawad|welcome|sahi\s*hai)(?:[\s,]*(?:hoon|hu|hun|hai|bhai|bro|ji|yaar|thanks|thank\s*you|thx|shukriya|bht\s*badhiya))*[!.,?\s]*$', lower):
+        return (
+            f"Bahut badhiya{greet_name}! 😊 Main hamesha ready hoon help karne ke liye.\n"
+            "Jab bhi chaho bas bol dena — *\"Python jobs dikhao\"*, *\"job mail karwao\"*, ya apni pasand ka koi bhi role likh do!"
+        )
+
+    return None
+
+
 def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict], owner=None, session_id: str = 'default') -> tuple[str, list[dict], dict | None]:
     """Smart local AI assistant fallback that works seamlessly without API keys."""
     lower = message.lower().strip()
     cards: list[dict] = []
     client_action: dict | None = None
+
+    # 00R. Explicit Resume PDF Upload inside Assistant
+    if re.search(r'\b(resume|cv|biodata)\b', lower) and re.search(r'\b(upload|attach|parse)\b', lower):
+        if owner is None:
+            return (
+                '🔒 Resume PDF upload karne ke liye pehle Login ya Free Register karein!',
+                [],
+                {'type': 'require_auth', 'message': 'Resume upload karne ke liye pehle Login karein.'},
+            )
+        cards.append({
+            'type': 'action_button',
+            'action': 'upload_resume',
+            'label': '📄 Choose Resume PDF (Auto-Fill & Match Jobs)',
+        })
+        return (
+            "📄 Apna **Resume PDF** (max 5 MB) upload karne ke liye neeche **Choose Resume PDF** button dabao "
+            "(ya chat box ke paas wala **📄 Upload icon** click karo).\n\n"
+            "Upload hote hi main aapki **skills, experience aur profile auto-fill** karke turant matching jobs dikha dunga!",
+            cards,
+            {'type': 'open_resume_picker', 'preferLocal': True},
+        )
+
+    conv_reply = _conversational_assistant_reply(message, lower, profile, owner=owner)
+    if conv_reply is not None:
+        return conv_reply, cards, None
 
     # 0A. Live Gmail Inbox & n8n Sync
     if re.search(r'\b(sync gmail|gmail sync|refresh gmail|gmail se.*(?:nikal\w*|fetch|laao|lao|sync|check)|email se jobs nikal\w*)\b', lower):
@@ -1612,7 +1917,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
     if (
         re.search(r'\b(e?-?mails?|mail\s*ids?|gmail\s*ids?|hr\s*e?-?mails?)\b', lower)
         and re.search(r'\b(sirf|only|jisme|jinme|kisme|kinme|kis\s*me|kin\s*me|isme\s*se|inme\s*se|kaunsi|kaunse|kon\s*si|kon\s*se|konsi|konse|dikhao|dikhana|dikha|show|filter|karo|krdo|kardo|whi|wohi|wo|wale|wali|batao|bata|list|check|hai|h)\b', lower)
-        and not re.search(r'\b(bhejo|send|draft|likho|paste|update|add|daalo|set|gmail\s+se|from\s+gmail)\b', lower)
+        and not re.search(r'\b(bhej\w*|send\w*|draft\w*|apply|likh\w*|paste|update|add|daal\w*|dal\w*|set|gmail\s+se|from\s+gmail|krwa\w*|karwa\w*|khol\w*|open|pehli|first|1st|doosri|dusri|second|2nd|teesri|third|3rd|best|top|is\s+job|ye\s+job|search|dhund\w*|nikal\w*|pata|find|company|info|contact)\b|(?:ko|par|pe)\s+e?-?mail', lower)
     ):
         own_emails = _own_emails_set(profile, owner=owner)
         email_jobs = [j for j in (context_jobs or []) if sanitize_apply_email(j.get('apply_email'), exclude_emails=own_emails)]
@@ -1653,8 +1958,74 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
             reply = "Abhi current list mein phone number wali koi job nahi hai."
         return reply, cards, client_action
 
+    # 0D. Web Search Company Contact ("Yoummday ki mail search karo", "GitLab ka HR contact info?")
+    if (
+        re.search(r'\b(find|dhund\w*|search|nikal\w*|laao|lao|pata|check|bata\w*|info|details?)\b', lower)
+        and re.search(r'\b(hr\s*(?:e?-?mail|contact|number|phone)|company\s*(?:ki\s*|ka\s*)?(?:e?-?mail|contact|number|phone)|recruiter\s*(?:e?-?mail|contact|number|phone)|e?-?mail\s*id|contact\s*(?:info|details|e?-?mail|number|phone)|(?:e?-?mail|number|phone)\s*(?:search|dhund\w*|nikal\w*|find|pata|info))\b|(?:company|hr)\s+e?-?mail', lower)
+        and not re.search(r'\b(sirf|only|jisme|jinme|from\s+gmail|gmail\s+se|sync\s+gmail|profile)\b', lower)
+    ):
+        if owner is None:
+            return (
+                '🔒 Company contact web search karne ke liye pehle Login ya Register karein!',
+                [],
+                {'type': 'require_auth', 'message': 'Contact search karne ke liye pehle Login karein.'},
+            )
+        own_emails = _own_emails_set(profile, owner=owner)
+        pool = list(context_jobs or []) or _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner)
+        target_phrase, target_tokens = _extract_named_target(lower)
+        target, pick_kind = _pick_apply_candidate(lower, pool, own_emails, prefers_email=False)
+        if target_tokens and pick_kind not in ('named', 'ordinal'):
+            # Company wasn't in top context slice — search cached/company directly instead of falling back to an unrelated pool[0]!
+            target = {
+                'company': target_phrase.title(),
+                'title': 'Careers / HR Contact',
+                'dedupe_key': '',
+                'apply_url': '',
+                'source': 'Web Contact Search',
+            }
+        if not target:
+            return 'Kis company ka HR email / number search karna hai? Company ka naam likho (jaise "GitLab ki company mail search karo")!', [], None
+        enriched = enrich_job_contact(target, allow_web_search=True, exclude_emails=own_emails)
+        updated = dict(target)
+        if enriched.get('apply_email'):
+            updated['apply_email'] = enriched['apply_email']
+        if enriched.get('apply_phone'):
+            updated['apply_phone'] = enriched['apply_phone']
+        cards.append({'type': 'job_picks', 'jobs': [updated]})
+        em_found = sanitize_apply_email(updated.get('apply_email'), exclude_emails=own_emails)
+        ph_found = str(updated.get('apply_phone') or '').strip()
+        if em_found or ph_found:
+            dk = str(updated.get('dedupe_key') or '').strip()
+            if dk:
+                tj = _jobs_qs(owner).filter(dedupe_key=dk).first()
+                if tj:
+                    ch = False
+                    if em_found and not sanitize_apply_email(tj.apply_email, exclude_emails=own_emails):
+                        tj.apply_email = em_found[:200]
+                        ch = True
+                    if ph_found and not tj.apply_phone:
+                        tj.apply_phone = ph_found[:40]
+                        ch = True
+                    if ch:
+                        tj.save(update_fields=['apply_email', 'apply_phone', 'updated_at'])
+            lines = [f"**{updated.get('company')}** ({updated.get('title')}) ke liye web/official page se contact details mili:"]
+            if em_found:
+                lines.append(f"- ✉️ Email: `{em_found}`")
+            if ph_found:
+                lines.append(f"- 📱 Phone: `{ph_found}`")
+            if updated.get('apply_url'):
+                lines.append(f"- 🔗 Apply Link: {updated.get('apply_url')}")
+            return '\n'.join(lines), cards, None
+        return (
+            f"**{updated.get('company')}** ki official website aur web search check kiya, par public direct HR email/number nahi mila — "
+            "neeche card ke **Apply** button se unke official portal par apply karein!",
+            cards,
+            None,
+        )
+
     # 1. Batch WhatsApp scan ("job list me jiska number ho usko whatsapp msg bhejo")
-    if re.search(r'(whatsapp|number|wa\.me|msg\s*bhejo|message\s*karo|saare\s*number)', lower):
+    wants_email_only = bool(re.search(r'\b(e?-?mail|mail\b)', lower)) and not re.search(r'(whatsapp|wa\.me|phone|number)', lower)
+    if re.search(r'(whatsapp|number|wa\.me|msg\s*bhejo|message\s*karo|saare\s*number)', lower) and not wants_email_only:
         q_payload = _build_whatsapp_queue_payload(profile, owner)
         cards.append({'type': 'whatsapp_batch', **q_payload})
         if q_payload['readyCount'] > 0:
@@ -1672,69 +2043,118 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
             )
         return reply, cards, None
 
-    # 2. Best job apply / apply on my behalf ("best job apply karo", "mere behalf pe apply")
-    if re.search(r'(best\s*job|top\s*job|apply\s*kar|mere\s*behalf|behave|auto\s*apply)', lower):
+    # 2. Best job apply / mail draft / apply on my behalf ("best job apply karo", "job mail krwao", "Yoummday ko mail bhejo")
+    wants_mail_intent = bool(
+        re.search(
+            r'\b(?:e?-?mails?\s*(?:kar\w*|kr\w*|bhej\w*|send\w*|draft\w*|likh\w*|apply\w*|khol\w*|open)'
+            r'|send\w*\s*(?:an?\s*)?e?-?mail'
+            r'|apply\s*(?:via|by|through|with|on)?\s*e?-?mail'
+            r'|mail\s*(?:apply|krwa\w*|karwa\w*|krdo|kardo|karo|bhej\w*|send\w*)'
+            r'|(?:ko|par|pe)\s+e?-?mail)\b',
+            lower,
+        )
+    ) and not re.search(
+        r'\b(profile|connect|password|app\s*password|oauth|smtp|disconnect|settings?|filter|sirf|only|jisme|jinme|kisme|kinme|from\s+gmail|gmail\s+se)\b',
+        lower,
+    )
+    if re.search(r'(best\s*job|top\s*job|apply\s*kar|mere\s*behalf|behave|auto\s*apply)', lower) or wants_mail_intent:
         if owner is None:
             return (
                 '🔒 Job par apply karne ke liye pehle Login ya Free Register karein!',
                 [],
                 {'type': 'require_auth', 'message': 'Apply karne ke liye pehle Login karein.'},
             )
-        pool = list(context_jobs or [])
+        own_emails = _own_emails_set(profile, owner=owner)
+        prefers_email = bool(re.search(r'\b(e?-?mails?|draft\w*|bhej\w*|send\w*|mail)\b', lower))
+        pool_map: dict[str, dict] = {}
+        for idx_p, cj in enumerate(context_jobs or []):
+            if isinstance(cj, dict):
+                dk = str(cj.get('dedupe_key') or cj.get('id') or f"{cj.get('title','')}-{cj.get('company','')}-{idx_p}").strip().lower()
+                if dk and dk not in pool_map:
+                    pool_map[dk] = cj
+        for gj in _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner):
+            pool_map.setdefault(str(gj['dedupe_key']).lower(), gj)
+        pool = list(pool_map.values())
         if not pool:
             res = search_all_platforms(profile.get('targetRole') or 'python data science', profile.get('location') or 'India', True, profile, include_deep=True)
             pool = res['jobs']
-        # Pick highest-scoring non-scam job, preferring ones with email/phone or apply URL
-        safe_jobs = [j for j in pool if not j.get('scamFlags')]
-        if not safe_jobs:
+        best, _pick_kind = _pick_apply_candidate(lower, pool, own_emails, prefers_email)
+        if not best:
             return 'Abhi koi safe matching job pool mein nahi mili. Pehle Discover tab mein live search chalao!', [], None
-        safe_jobs.sort(
-            key=lambda j: (
-                int(j.get('score') or 0)
-                + (2 if j.get('apply_email') else 0)
-                + (2 if j.get('apply_phone') else 0),
-                j.get('posted_at') or '',
-            ),
-            reverse=True,
-        )
-        best = safe_jobs[0]
-        existing = _jobs_qs(owner).filter(dedupe_key=make_dedupe_key(best.get('company', ''), best.get('title', ''))).first()
-        draft = build_application_draft(best, profile)
-        cards.append({'type': 'job_picks', 'jobs': safe_jobs[:3]})
+        valid_email = sanitize_apply_email(best.get('apply_email'), exclude_emails=own_emails)
+        best_copy = dict(best, apply_email=valid_email)
+        existing = _jobs_qs(owner).filter(dedupe_key=make_dedupe_key(best_copy.get('company', ''), best_copy.get('title', ''))).first()
+        draft = build_application_draft(best_copy, profile)
+
+        safe_pool = [j for j in pool if not j.get('scamFlags')]
+        email_alts = [
+            dict(j, apply_email=sanitize_apply_email(j.get('apply_email'), exclude_emails=own_emails))
+            for j in safe_pool
+            if sanitize_apply_email(j.get('apply_email'), exclude_emails=own_emails)
+            and str(j.get('dedupe_key') or '').lower() != str(best_copy.get('dedupe_key') or '').lower()
+        ]
+        email_alts.sort(key=lambda j: int(j.get('score') or 0), reverse=True)
+        other_picks = email_alts[:3] if (prefers_email or not valid_email) else [
+            j for j in safe_pool if str(j.get('dedupe_key') or '').lower() != str(best_copy.get('dedupe_key') or '').lower()
+        ][:2]
+
+        cards.append({'type': 'job_picks', 'jobs': ([best_copy] + other_picks)[:4]})
         cards.append({
             'type': 'email_draft',
-            'job': best,
-            'to': best.get('apply_email') or '',
+            'job': best_copy,
+            'to': valid_email,
             'subject': draft['subject'],
             'body': draft['emailBody'],
-            'whatsappUrl': build_whatsapp_url(best.get('apply_phone', ''), draft['whatsappBody']) if best.get('apply_phone') else '',
+            'whatsappUrl': build_whatsapp_url(best_copy.get('apply_phone', ''), draft['whatsappBody']) if best_copy.get('apply_phone') else '',
             'alreadyApplied': bool(existing and existing.status == 'applied'),
         })
-        skills_str = ', '.join(best.get('matchedSkills') or profile.get('skills', [])[:3])
+        skills_str = ', '.join(best_copy.get('matchedSkills') or profile.get('skills', [])[:3])
         user_acct = _get_email_account(owner)
+        acct_status = user_acct.to_status_dict() if user_acct else {}
+        can_send = bool(acct_status.get('canSendEmail'))
         sender_hint = (
-            f"\n- ✉️ Confirm & Send dabate hi email **aapki Gmail (`{user_acct.email}`)** se send hogi!"
-            if (user_acct and user_acct.email)
+            f"\n- ✉️ **Email Draft Modal** open kar diya hai! Modal mein **Confirm & Send Gmail** dabao ya yahin chat mein `Confirm send` likho — mail **aapki Gmail (`{user_acct.email}`)** se send hogi."
+            if (user_acct and user_acct.email and can_send)
             else (
-                "\n- ✉️ Confirm & Send dabate hi Gmail confirmation ke baad send hogi."
+                "\n- ✉️ **Email Draft Modal** open kar diya hai — Confirm & Send dabate hi Gmail confirmation ke baad send hogi."
                 if _is_owner_account(owner)
-                else "\n- ℹ️ Direct 1-click send ke liye **Profile -> My Gmail Access** mein apna Gmail connect karein (ya Mail App se bhejein)."
+                else "\n- ℹ️ **Email Draft Modal** open kar diya hai. Direct 1-click send ke liye **Profile -> My Gmail Access** mein apna Gmail connect karein (ya Mail App se bhejein)."
             )
         )
+        alt_hint = ''
+        if not valid_email and email_alts:
+            alt_lines = [
+                f"  - **{a.get('title')}** @ {a.get('company')} (`{a.get('apply_email')}`)"
+                for a in email_alts[:3]
+            ]
+            alt_hint = '\n- 💡 **Direct Email wali jobs** bhi neeche cards mein di hain (1-click Mail ready):\n' + '\n'.join(alt_lines)
         extra = (
-            f"\n- Direct Email mila: `{best['apply_email']}` — neeche **1-Click Confirm & Send** ready hai!{sender_hint}"
-            if best.get('apply_email')
-            else '\n- Is listing mein direct email nahi diya hai — neeche **1-Click Official Apply** se apply karo ya Apply Modal mein email add karo!'
+            f"\n- Direct Recruiter Email mila: `{valid_email}`{sender_hint}"
+            if valid_email
+            else (
+                "\n- Is listing par board ne direct recruiter email ID nahi di hai (official portal apply hai)."
+                "\n- Maine **Email Draft Modal** open kar diya hai (`To` field khaali hai — recruiter email daal kar **Confirm & Send Gmail** dabao, ya **Official Apply Portal** kholo)!"
+                + alt_hint
+            )
         )
         reply = (
-            f"Tumhari profile ke basis par maine **best matching job** pick ki hai:\n\n"
-            f"**{best['title']}** @ **{best['company']}** ({best.get('source', 'Live Feed')}) — Match Score: **{best.get('score', 0)}/10**\n"
-            f"- Location: {best.get('job_location', 'Remote')}\n"
+            f"Maine **{best_copy.get('title')}** @ **{best_copy.get('company')}** ({best_copy.get('source', 'Live Feed')}) ke liye **Email Draft** ready kar diya hai (Match Score: **{best_copy.get('score', 0)}/10**):\n"
+            f"- Location: {best_copy.get('job_location', 'Remote')}\n"
             f"- Matching skills: {skills_str or 'General alignment'}"
             + (f"\n- ⚠️ Warning: Is job par pehle se status `{existing.status}` logged hai!" if existing else '')
             + extra
         )
-        return reply, cards, None
+        client_action = {
+            'type': 'open_apply_modal',
+            'preferLocal': True,
+            'job': best_copy,
+            'to': valid_email,
+            'subject': draft['subject'],
+            'body': draft['emailBody'],
+            'hasEmail': bool(valid_email),
+            'focusTo': not bool(valid_email),
+        }
+        return reply, cards, client_action
 
     # 3. Tracker / follow-up status ("saved jobs", "follow up", "kitne apply")
     if re.search(r'(saved|tracker|applied|follow[\s-]?up|status|list\s*dikhao)', lower):
@@ -1790,7 +2210,7 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
     # 5. Explicit help request ONLY — otherwise run smart pool/keyword search!
     if re.search(r'\b(help|madad|commands?|kya\s+kar\s+sakte)\b', lower):
         return (
-            "Main tumhara **Job Dhundo AI Career Assistant** hoon! Ready hoon poori site control karne aur madad karne ke liye.\n\n"
+            "Main tumhara **UniJobHub AI Career Assistant** hoon! Ready hoon poori site control karne aur madad karne ke liye.\n\n"
             "Yeh try karo:\n"
             "- *\"Gmail se nayi jobs nikalo\"* / *\"From Gmail jobs dikhao\"*\n"
             "- *\"Sirf whi dikhao jisme mail ho\"* / *\"Jisme number ho wo dikhao\"*\n"
@@ -1801,14 +2221,26 @@ def _local_assistant_reply(message: str, profile: dict, context_jobs: list[dict]
             None,
         )
 
-    tokens = [t for t in re.split(r'[^a-z0-9]+', lower) if len(t) >= 2 and t not in {'hai', 'karo', 'kardo', 'krdo', 'sirf', 'dikhao', 'dikhana', 'wohi', 'whi', 'jisme', 'mujhe', 'abhi'}]
+    tokens = [
+        t for t in re.split(r'[^a-z0-9]+', lower)
+        if len(t) >= 3 and t not in {
+            'hai', 'hain', 'karo', 'kardo', 'krdo', 'sirf', 'dikhao', 'dikhana',
+            'wohi', 'whi', 'jisme', 'mujhe', 'abhi', 'kya', 'kaise', 'kase',
+            'aap', 'tum', 'main', 'mein', 'mera', 'meri', 'mere', 'apna', 'apni',
+            'hello', 'hey', 'hii', 'bro', 'bhai', 'yaar', 'share', 'please',
+            'pls', 'help', 'madad', 'bataye', 'batao', 'dunga', 'dungi', 'ho',
+        }
+    ]
     pool = list(context_jobs or []) or _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner)
     hits = [j for j in pool if tokens and any(tok in f"{j.get('title','')} {j.get('company','')} {j.get('source','')} {j.get('reason','')}".lower() for tok in tokens)]
-    chosen = hits or pool
-    if chosen:
-        cards.append({'type': 'job_picks', 'jobs': chosen[:5]})
-        return f"**{len(chosen)} matching job(s)** dikha raha hoon (neeche Apply / Mail / Save kar sakte ho):", cards, {'type': 'show_discover', 'preferLocal': True}
-    return "Abhi koi matching job nahi mili — `.env` mein `N8N_JOB_DHUNDO_API_KEY` set karke Sync Gmail karo ya koi skill (jaise Python / Frontend) likho!", cards, None
+    if hits:
+        cards.append({'type': 'job_picks', 'jobs': hits[:5]})
+        return f"**{len(hits)} matching job(s)** dikha raha hoon (neeche Apply / Mail / Save kar sakte ho):", cards, {'type': 'show_discover', 'preferLocal': True}
+    return (
+        "Haan ji, main sun raha hoon! 😊 Agar aap normal baat kar rahe ho to welcome, aur agar main aapki **jobs dhundhne, resume check karne, ya recruiter ko mail draft karne** mein madad karun to bas role ya sawal likh do (jaise *\"Python jobs dikhao\"* ya *\"job mail krwa k dekho\"*).",
+        cards,
+        None,
+    )
 
 
 @require_http_methods(['GET', 'POST', 'DELETE'])
@@ -1827,8 +2259,8 @@ def api_assistant_chat(request):
         low = message.lower()
         protected_kw = (
             'apply', 'gmail', 'mail bhej', 'send mail', 'whatsapp', 'wa queue',
-            'deep search', 'tracker', 'profile', 'save ', 'saved', 'followup',
-            'mock interview', 'match', 'paste jd', 'sync', 'mera', 'my ',
+            'deep search', 'tracker', 'save ', 'saved', 'followup',
+            'mock interview', 'match', 'paste jd', 'sync', 'my profile',
         )
         if any(k in low for k in protected_kw):
             return JsonResponse({
@@ -1889,11 +2321,15 @@ def api_assistant_chat(request):
     for idx_cj, cj in enumerate(context_jobs):
         if isinstance(cj, dict):
             dk = str(cj.get('dedupe_key') or cj.get('id') or f"{cj.get('title','')}-{cj.get('company','')}-{idx_cj}").strip().lower()
-            if dk:
+            if dk and dk not in merged_ctx_map:
                 merged_ctx_map[dk] = cj
-    for gj in _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner)[:25]:
-        merged_ctx_map.setdefault(str(gj['dedupe_key']).lower(), gj)
-    enriched_context = sorted(merged_ctx_map.values(), key=lambda x: int(x.get('score') or 0), reverse=True)[:20]
+    db_tail = []
+    for gj in _build_gmail_discovered_jobs('', 'India', profile, list(ALL_PLATFORM_KEYS), owner=owner)[:30]:
+        gdk = str(gj['dedupe_key']).lower()
+        if gdk not in merged_ctx_map:
+            db_tail.append(gj)
+    db_tail.sort(key=lambda x: int(x.get('score') or 0), reverse=True)
+    enriched_context = list(merged_ctx_map.values())[:45] + db_tail[:25]
 
     cards: list[dict] = []
     source = 'local'

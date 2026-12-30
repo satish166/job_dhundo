@@ -19,7 +19,7 @@ from .utils import (
     strip_html,
 )
 
-HEADERS = {'User-Agent': 'JobDhundo-Django/1.0 (+http://localhost:8000)', 'Accept': 'application/json'}
+HEADERS = {'User-Agent': 'UniJobHub-Django/1.0 (+https://unijobhub.duckdns.org)', 'Accept': 'application/json'}
 
 # Verified 200-OK live public ATS boards (zero API keys, direct company career portals)
 GREENHOUSE_BOARDS = [
