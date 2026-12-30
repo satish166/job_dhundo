@@ -35,8 +35,10 @@ CSRF_TRUSTED_ORIGINS = [
     if o.strip()
 ]
 
-if IS_LAMBDA:
+if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+if IS_LAMBDA or os.getenv('DJANGO_SECURE_COOKIES', '').lower() in ('1', 'true', 'yes'):
     if not DEBUG:
         CSRF_COOKIE_SECURE = True
         SESSION_COOKIE_SECURE = True
